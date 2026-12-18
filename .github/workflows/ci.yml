@@ -5,6 +5,11 @@ on:
 permissions:
   contents: read
 jobs:
+  agent-catalog:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/check-agents.py
   smoke:
     runs-on: ubuntu-latest
     steps:

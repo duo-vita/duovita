@@ -1,5 +1,5 @@
 # DuoVita Constitution
-Version 1.0.0 — initial baseline, 2026-12-18
+Version 1.1.0 — multi-agent delivery and engineering acceptance
 ## I. Specification first
 PM owns requirements; separate approval of spec and technical plan; trace tests to criteria. Changes to constitution/approved requirements require explicit human review.
 ## II. Server authority and modularity
@@ -12,5 +12,9 @@ Russian pilot; English baseline, BCP47 locale, IANA timezone; no hardcoded UI st
 Self-hosted first, one 4 vCPU/6 GB VPS as test target; external encrypted independent backups and verified recovery. Docker Compose, OpenTofu, Ansible; no Kubernetes/Temporal until justified. Provider loss must be recoverable. Human approval for destructive actions; agents write runbooks, deterministic jobs execute routine work.
 ## VI. Verification
 Tests for invariants, integration with real PostgreSQL and Orleans, browser/mobile acceptance, security and accessibility. Human approves release. No claim of passing unrun tests. CI required; no direct main updates after bootstrap.
+## VII. Multi-agent delivery
+Autonomous Delivery coordinates substantial engineering tasks using native Copilot delegation. Execute independent tasks concurrently; respect dependencies, isolated write scopes, single owners for shared artifacts, bounded credit usage and deterministic verification. No fictitious delegation or self-certification. Visual Studio is primary; Copilot CLI fleet is the alternative when necessary. Runtime capability must be verified.
+## VIII. Two-stage acceptance
+Independent Copilot Acceptance Engineer evaluates the integrated candidate against approved Spec Kit criteria, required CI and code/security/UI reviews before product handoff. Critical failed or unverified criteria and unresolved BLOCKER/HIGH findings prohibit handoff. Only a genuinely accepted candidate proceeds to independent PM/Codex product acceptance. Human approval remains mandatory for merge and release. A changed candidate requires renewed affected checks.
 ## Governance
 ADR for architectural changes; PM and technical lead approve their respective scope. Resolve conflicts in favor of safety, privacy and verified requirements.

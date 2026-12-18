@@ -6,9 +6,9 @@
 ## Начало работы
 1. Windows: Visual Studio 2026 с ASP.NET/web, .NET 10 SDK, GitHub Copilot; PowerShell 7, uv, Node LTS, pnpm, Docker с Linux containers. Android Studio для Android, macOS/Xcode для iOS.
 2. Клонировать репозиторий; выполнить `pwsh -File scripts/bootstrap.ps1`. Скрипт ставит закреплённый Spec Kit и обе интеграции, сохраняя конституцию. Проверить diff.
-3. Открыть DuoVita.slnx в Visual Studio после реализации T001–T005. До этого доступен минимальный API и статическая демонстрация через Compose.
-4. Открыть Copilot Agent Mode, выбрать DuoVita Architect и передать: «Прочитай AGENTS.md, specs/001-platform-foundation/{spec,plan,tasks}.md и выполни первую незавершённую задачу по SDD. Не меняй утверждённые требования».
-5. PM работает через ChatGPT → Codex → Spec Kit → PR требований; разработка Copilot; независимая приёмка Codex на staging.
+3. Открыть репозиторий и DuoVita.slnx в Visual Studio 2026 с актуальной средой Copilot Chat; первоначально доступен минимальный API и статическая демонстрация через Compose.
+4. Открыть Copilot Agent Mode, выбрать **Autonomous Delivery** и передать: «Возьми Issue #1 и specs/001-platform-foundation. Проверь текущее состояние, исполни утверждённые задачи SDD; делегируй независимые задачи профильным агентам параллельно, интегрируй результаты, пройди независимую инженерную приёмку и подготовь PR. Не меняй утверждённые требования». Если IDE не поддерживает делегирование, используй Copilot CLI в режиме `/fleet` с тем же агентом. См. [порядок работы](docs/engineering/agents.md).
+5. PM работает через ChatGPT → Codex → Spec Kit → PR требований; разработка Copilot с параллельным делегированием; обязательная независимая инженерная приёмка Copilot Acceptance Engineer; только после неё — независимая продуктовая приёмка PM/Codex на staging. Слияние и релиз утверждает человек.
 
 ## Демонстрация
 Скопировать .env.example в .env, установить локальный пароль БД, выполнить `docker compose up --build -d`; открыть http://localhost:8080 и /api/health. Это только smoke scaffold, не готовые Orleans/EF/Aspire/React приложения. Не публиковать в интернет.

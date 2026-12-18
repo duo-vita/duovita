@@ -1,2 +1,4 @@
 # Plan
 Architecture: docs/architecture/overview.md. Implement thin vertical slice first. Use official templates and latest compatible stable versions, pin SDKs and lockfiles after restore. Do not introduce alternate stacks. Separate AppHost dev orchestration from Compose deployment. Synthetic only, loopback demo by default. See tasks.md. Each task records commands and outcomes; no production deployment authorized.
+
+Delivery orchestration: use Autonomous Delivery, approved Spec Kit dependency DAG, native Copilot subagents in parallel for independent slices, isolated write scopes/worktrees and test resources; serialize shared files. See docs/engineering/agents.md. Run independent QA/UI and code/security reviews as applicable. Acceptance Engineer evaluates exact integrated revision and evidence before PM/Codex handoff. No merge or deploy without human approval. Validate native delegation and both pass/block acceptance paths during foundation setup.
