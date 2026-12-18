@@ -1,0 +1,22 @@
+name: Bootstrap CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet build DuoVita.slnx -c Release
+      - run: |
+          export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+          docker compose up --build -d
+          curl --retry 20 --retry-delay 2 --retry-all-errors --fail http://localhost:8080/api/health
+          curl --fail http://localhost:8080/
+      - if: always()
+        run: docker compose down -v

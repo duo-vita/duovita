@@ -1,0 +1,1 @@
+Read AGENTS.md and the Spec Kit constitution before work. Use approved spec/plan/tasks. .NET 10, Orleans, PostgreSQL/EF Core, React/TypeScript/Vite, Phaser, Capacitor, Aspire. Server authority; strict types and runtime validation; no real user data in agent tools. Tests and evidence required. Do not silently change requirements. See docs/engineering/agents.md for roles.

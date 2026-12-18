@@ -1,0 +1,15 @@
+bin/
+obj/
+.vs/
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+*.user
+*.pfx
+*.keystore
+test-results/
+playwright-report/
+*.tfstate*
+.terraform/

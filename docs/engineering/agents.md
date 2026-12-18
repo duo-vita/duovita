@@ -1,0 +1,2 @@
+# Agent roster
+GitHub Awesome Copilot (https://github.com/github/awesome-copilot) is a community collection, not an orchestration runtime. DuoVita roles use its expert-role/checklist patterns and upstream references; project rules take precedence. No third-party agent gets blanket MCP permissions. Visual Studio Agent Mode primary, CLI fallback, cloud agent isolated tasks. Codex PM/acceptance read-only for code; requirements PR separate. See .github/agents. Use one worktree per agent; tests and review gates.

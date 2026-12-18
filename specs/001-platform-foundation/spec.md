@@ -1,0 +1,8 @@
+# Feature 001 — Platform foundation
+Status: baseline for implementation; PM review required for new product behavior.
+## User stories
+As a developer I clone and bootstrap the workstation, open solution in Visual Studio, launch the complete synthetic environment and run checks. As PM I use Codex and Spec Kit to write approved requirements and independently accept a staged app. As operator I deploy a reproducible small-server build and recover elsewhere.
+## Requirements
+FR-001 Bootstrap installs pinned official Spec Kit with Copilot and Codex integrations; preserves constitution and existing specs; rerun safe. FR-002 .NET solution and Aspire, API, Orleans persistent world, PostgreSQL, worker, migrations, frontend, landing/admin and mobile projects follow architecture. FR-003 Basic synthetic demo: two participants share room, propose/confirm one purchase, only one debit, no unauthorized access; separate synthetic identities. FR-004 ru/en UI, accessible web/PWA, native shells. FR-005 CI runs build, tests and Compose smoke, produces immutable images; deployment requires approval. FR-006 independent encrypted backup and restore, documented rollback, no production secrets in repo. FR-007 role-based agents based on Awesome Copilot, SDD and independent acceptance.
+## Acceptance
+Clean checkout → bootstrap → build/test → F5 or CLI → two test sessions → shared purchase and replay → reload/restart persists → blocked unauthorized third party → RU/EN switch → web/landing/admin build → Android and iOS build (platform prerequisites) → deploy to disposable VM → verify HTTPS, health, backup restore and resource usage. All evidence recorded; unrun checks explicitly blocked. No actual user onboarding until privacy/safety review.

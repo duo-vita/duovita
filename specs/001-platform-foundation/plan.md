@@ -1,0 +1,2 @@
+# Plan
+Architecture: docs/architecture/overview.md. Implement thin vertical slice first. Use official templates and latest compatible stable versions, pin SDKs and lockfiles after restore. Do not introduce alternate stacks. Separate AppHost dev orchestration from Compose deployment. Synthetic only, loopback demo by default. See tasks.md. Each task records commands and outcomes; no production deployment authorized.
