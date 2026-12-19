@@ -22,6 +22,8 @@ jobs:
       - run: dotnet build DuoVita.slnx -c Release
       - run: |
           export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$POSTGRES_PASSWORD"
+          echo "POSTGRES_PASSWORD=$POSTGRES_PASSWORD" >> "$GITHUB_ENV"
           docker compose up --build -d
           curl --retry 20 --retry-delay 2 --retry-all-errors --fail http://localhost:8080/api/health
           curl --fail http://localhost:8080/
