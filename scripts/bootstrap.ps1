@@ -10,10 +10,12 @@ Invoke-Checked uv @('tool','install','--from','git+https://github.com/github/spe
 $constitution = '.specify/memory/constitution.md'
 $saved = [IO.File]::ReadAllBytes((Resolve-Path $constitution))
 try {
-  if (-not (Test-Path '.specify/scripts')) {
-    Invoke-Checked uv @('tool','run','--from','git+https://github.com/github/spec-kit.git@v1.5.1','specify','init','--here','--force','--no-git','--integration','copilot','--script','ps')
+  if (-not (Test-Path '.specify/integration.json')) {
+    Invoke-Checked uv @('tool','run','--from','git+https://github.com/github/spec-kit.git@v1.5.1','specify','init','--here','--force','--non-interactive','--integration','copilot','--script','ps')
   }
-  Invoke-Checked uv @('tool','run','--from','git+https://github.com/github/spec-kit.git@v1.5.1','specify','integration','install','codex')
+  # Both integrations use distinct skill directories. Copilot is not declared multi-install safe in v1.5.1.
+  Invoke-Checked uv @('tool','run','--from','git+https://github.com/github/spec-kit.git@v1.5.1','specify','integration','install','copilot','--force')
+  Invoke-Checked uv @('tool','run','--from','git+https://github.com/github/spec-kit.git@v1.5.1','specify','integration','install','codex','--force')
 } finally {
   [IO.File]::WriteAllBytes((Join-Path (Get-Location) $constitution), $saved)
 }
