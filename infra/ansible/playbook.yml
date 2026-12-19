@@ -10,6 +10,13 @@
           - ansible_facts['os_family'] == 'Debian'
         fail_msg: "This playbook targets Ubuntu LTS (Debian family)."
 
+    - name: Require approved SSH CIDRs
+      ansible.builtin.assert:
+        that:
+          - duovita_allowed_ssh_cidrs is defined
+          - duovita_allowed_ssh_cidrs | length > 0
+        fail_msg: "duovita_allowed_ssh_cidrs must be a non-empty list; SSH is not opened to the world."
+
   handlers:
     - name: Validate sshd configuration
       ansible.builtin.command: /usr/sbin/sshd -t
@@ -97,13 +104,6 @@
         direction: outgoing
         policy: allow
 
-    - name: Firewall allow SSH from anywhere (review finding until CIDRs are set)
-      community.general.ufw:
-        rule: allow
-        port: "{{ duovita_ssh_port }}"
-        proto: tcp
-      when: duovita_allowed_ssh_cidrs | length == 0
-
     - name: Firewall restrict SSH to approved CIDRs
       community.general.ufw:
         rule: allow
@@ -111,7 +111,6 @@
         proto: tcp
         src: "{{ item }}"
       loop: "{{ duovita_allowed_ssh_cidrs }}"
-      when: duovita_allowed_ssh_cidrs | length > 0
 
     - name: Firewall allow public web ports
       community.general.ufw:

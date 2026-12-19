@@ -60,6 +60,21 @@ done
 
 compose() { docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" "$@"; }
 
+wait_healthy() {
+  local service="$1" id status
+  id="$(compose ps -q "$service")"
+  [[ -n "$id" ]] || fail "$service is not running"
+  for _ in $(seq 1 60); do
+    status="$(docker inspect --format '{{.State.Health.Status}}' "$id" 2>/dev/null || echo unknown)"
+    if [[ "$status" == "healthy" ]]; then
+      echo "$service health: healthy"
+      return 0
+    fi
+    sleep 5
+  done
+  fail "$service did not become healthy (status=$status)"
+}
+
 echo "==> Validating Compose"
 compose config -q
 
@@ -68,11 +83,13 @@ compose pull --policy always
 
 echo "==> Running migrations and starting services (health-gated)"
 compose up -d --wait --wait-timeout 180 --remove-orphans
+wait_healthy api
+wait_healthy worker
 
-health_url="${HEALTH_URL:-https://$DUOVITA_DOMAIN/health}"
+health_url="${HEALTH_URL:-https://$DUOVITA_DOMAIN/api/health/ready}"
 echo "==> Checking $health_url"
 for _ in $(seq 1 30); do
-  if curl -kfsS "$health_url" >/dev/null 2>&1; then
+  if curl -fsS "$health_url" >/dev/null 2>&1; then
   echo "DEPLOY PASS: $health_url is healthy"
   compose ps
   exit 0

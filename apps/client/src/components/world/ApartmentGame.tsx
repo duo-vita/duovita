@@ -108,7 +108,12 @@ export function ApartmentGame() {
               {done ? (
                 <Badge tone="success">{t('purchases.status.confirmed')}</Badge>
               ) : (
-                <Button size="sm" variant="secondary" onClick={() => completeTask(id)}>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => completeTask(id)}
+                  aria-label={t('world.taskCompleteNamed', { task: t(TASK_KEY[id]) })}
+                >
                   {t('world.taskComplete')}
                 </Button>
               )}

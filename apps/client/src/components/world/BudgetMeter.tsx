@@ -24,7 +24,7 @@ export function BudgetMeter({ budget, max = 1000 }: BudgetMeterProps) {
       <Progress value={budget} max={max} label={t('a11y.budgetProgress')} className="mt-3" />
       <p className="mt-2 text-xs text-(--color-ink-muted)">{t('world.budgetHint')}</p>
       {low ? (
-        <p role="status" className="mt-2 text-xs font-semibold text-(--color-danger)">
+        <p role="status" className="mt-2 text-xs font-semibold text-(--color-danger-ink)">
           {t('world.budgetLow')}
         </p>
       ) : null}

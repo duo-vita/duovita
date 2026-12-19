@@ -1,4 +1,4 @@
-﻿using System.Net;
+using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.SignalR;
@@ -276,6 +276,76 @@ public sealed class ApiIntegrationTests : IClassFixture<ApiFixture>
     }
 
     [Fact]
+    public async Task ConfirmWithMalformedPurchaseIdReturnsProblemDetails400()
+    {
+        using var bob = await LoginAsync("bob");
+
+        // A non-GUID purchaseId used to escape as a 500 (route binding failure surfaced as an exception).
+        foreach (var malformed in new[] { "not-a-guid", "123", "00000000-0000-0000-0000-00000000000g" })
+        {
+            using var response = await PostJsonAsync(
+                bob,
+                $"/api/worlds/{WorldId}/purchases/{malformed}/confirm",
+                new ConfirmPurchaseRequest(),
+                $"confirm-malformed-{Guid.NewGuid():N}");
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+            using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            Assert.Equal(400, problem.RootElement.GetProperty("status").GetInt32());
+            Assert.False(string.IsNullOrWhiteSpace(problem.RootElement.GetProperty("traceId").GetString()));
+        }
+
+        // A well-formed id that does not exist is the contract's 404 ProblemDetails, never 400/500.
+        using var missing = await PostJsonAsync(
+            bob,
+            $"/api/worlds/{WorldId}/purchases/{Guid.NewGuid()}/confirm",
+            new ConfirmPurchaseRequest(),
+            $"confirm-missing-{Guid.NewGuid():N}");
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        Assert.Equal("application/problem+json", missing.Content.Headers.ContentType?.MediaType);
+
+        // The Idempotency-Key header is mandatory: 400 ProblemDetails, never 500.
+        using var withoutKey = await PostJsonAsync(
+            bob,
+            $"/api/worlds/{WorldId}/purchases/{Guid.NewGuid()}/confirm",
+            new ConfirmPurchaseRequest());
+        Assert.Equal(HttpStatusCode.BadRequest, withoutKey.StatusCode);
+        Assert.Equal("application/problem+json", withoutKey.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
+    public async Task OverBudgetProposalIsAcceptedWithoutDebitAndRejectedAtConfirmWith409()
+    {
+        using var alice = await LoginAsync("alice");
+        using var bob = await LoginAsync("bob");
+        var before = await GetWorldAsync(alice);
+
+        // Ten board games cost 1500, more than the seeded world can ever have left (1000 at most).
+        using var proposalResponse = await PostJsonAsync(
+            alice,
+            $"/api/worlds/{WorldId}/purchases",
+            new ProposePurchaseRequest("board-game", 10, "over-budget"),
+            $"propose-over-{Guid.NewGuid():N}");
+        Assert.Equal(HttpStatusCode.Created, proposalResponse.StatusCode);
+        var proposal = await proposalResponse.Content.ReadFromJsonAsync<PurchaseView>();
+        Assert.NotNull(proposal);
+        Assert.Equal("proposed", proposal.Status);
+        Assert.Equal(before.Budget, (await GetWorldAsync(alice)).Budget);
+
+        using var confirmResponse = await PostJsonAsync(
+            bob,
+            $"/api/worlds/{WorldId}/purchases/{proposal.PurchaseId}/confirm",
+            new ConfirmPurchaseRequest(),
+            $"confirm-over-{Guid.NewGuid():N}");
+        Assert.Equal(HttpStatusCode.Conflict, confirmResponse.StatusCode);
+        Assert.Equal("application/problem+json", confirmResponse.Content.Headers.ContentType?.MediaType);
+
+        // The failed confirmation debits nothing and leaves the proposal open for a later decision.
+        Assert.Equal(before.Budget, (await GetWorldAsync(bob)).Budget);
+        var purchases = await bob.GetFromJsonAsync<IReadOnlyList<PurchaseView>>($"/api/worlds/{WorldId}/purchases");
+        Assert.Equal("proposed", Assert.Single(purchases!, purchase => purchase.PurchaseId == proposal.PurchaseId).Status);
+    }
+    [Fact]
     public async Task RetryProposeWithSameIdempotencyKeyReturnsOriginalPurchase()
     {
         using var alice = await LoginAsync("alice");
@@ -441,6 +511,13 @@ public sealed class ApiIntegrationTests : IClassFixture<ApiFixture>
         Assert.True(
             firstDifference is null,
             $"Generated OpenAPI document differs from contracts/openapi.json after normalization: {firstDifference}");
+
+        // The normalizer drops `security`; compare schemes and requirements explicitly so the
+        // generated document cannot silently lose its authentication requirements.
+        var securityDifference = FirstSecurityDifference(contract, generated);
+        Assert.True(
+            securityDifference is null,
+            $"Generated OpenAPI security differs from contracts/openapi.json: {securityDifference}");
     }
 
     [Fact]
@@ -607,4 +684,44 @@ public sealed class ApiIntegrationTests : IClassFixture<ApiFixture>
     }
 
     private static string Describe(JsonNode? node) => node?.ToJsonString() ?? "null";
+
+    /// <summary>Compares components.securitySchemes, the global requirement and every operation's security.</summary>
+    private static string? FirstSecurityDifference(JsonNode contract, JsonNode generated)
+    {
+        var schemeDifference = FirstDifference(
+            Scrub(contract["components"]?["securitySchemes"] ?? new JsonObject()),
+            Scrub(generated["components"]?["securitySchemes"] ?? new JsonObject()),
+            "$.components.securitySchemes");
+        if (schemeDifference is not null)
+        {
+            return schemeDifference;
+        }
+
+        var globalDifference = FirstDifference(
+            contract["security"] ?? new JsonArray(),
+            generated["security"] ?? new JsonArray(),
+            "$.security");
+        if (globalDifference is not null)
+        {
+            return globalDifference;
+        }
+
+        foreach (var (path, contractPath) in contract["paths"]!.AsObject())
+        {
+            foreach (var (method, contractOperation) in contractPath!.AsObject()
+                         .Where(property => property.Key is "get" or "post" or "put" or "patch" or "delete"))
+            {
+                // Absent means "inherit the global requirement"; the contract spells out anonymous opt-outs as [].
+                var expected = Describe(contractOperation!["security"]) is "null" ? "<inherit>" : Describe(contractOperation["security"]);
+                var generatedOperation = generated["paths"]![path]![method];
+                var actual = generatedOperation?["security"] is null ? "<inherit>" : Describe(generatedOperation["security"]);
+                if (!string.Equals(expected, actual, StringComparison.Ordinal))
+                {
+                    return "$.paths." + path + "." + method + ".security: expected " + expected + " but found " + actual;
+                }
+            }
+        }
+
+        return null;
+    }
 }

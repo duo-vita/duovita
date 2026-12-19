@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using System.Text.Json.Serialization.Metadata;
 using DuoVita.Contracts;
 using DuoVita.Domain;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
@@ -109,8 +110,23 @@ internal static class ContractComponents
         components.Responses.TryAdd(ForbiddenResponse, ProblemResponse(document, "Authenticated but not allowed"));
         components.Responses.TryAdd(NotFoundResponse, ProblemResponse(document, "Unknown resource"));
         components.Responses.TryAdd(ConflictResponse, ProblemResponse(document, "State conflict"));
+
+        // The scheme and the global requirement mirror the cookie every non-anonymous endpoint needs.
+        components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
+        components.SecuritySchemes.TryAdd(CookieAuthScheme, new OpenApiSecurityScheme
+        {
+            Type = SecuritySchemeType.ApiKey,
+            In = ParameterLocation.Cookie,
+            Name = DuoVita.Api.Auth.CookieAuthenticationSetup.CookieName,
+            Description = "HttpOnly synthetic demo session cookie issued by /api/auth/login.",
+        });
         return components;
     }
+
+    public const string CookieAuthScheme = "cookieAuth";
+
+    public static OpenApiSecurityRequirement CookieRequirement(OpenApiDocument document) =>
+        new() { [new OpenApiSecuritySchemeReference(CookieAuthScheme, document, null)] = [] };
 
     private static OpenApiResponse ProblemResponse(OpenApiDocument document, string description) => new()
     {
@@ -435,6 +451,11 @@ public sealed class ContractOperationTransformer : IOpenApiOperationTransformer
         var document = context.Document!;
         ContractComponents.Ensure(document);
 
+        // Endpoints that opt out of authentication say so explicitly, like the contract does.
+        operation.Security = context.Description.ActionDescriptor.EndpointMetadata.OfType<IAllowAnonymous>().Any()
+            ? []
+            : null;
+
         if (operation.Parameters is { Count: > 0 })
         {
             var parameters = new List<IOpenApiParameter>(operation.Parameters.Count);
@@ -518,6 +539,7 @@ public sealed class ContractDocumentTransformer : IOpenApiDocumentTransformer
             });
 
         document.Servers = [new OpenApiServer { Url = "/" }];
+        document.Security = [ContractComponents.CookieRequirement(document)];
         HoistPathParameters(document);
     }
 

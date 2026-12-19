@@ -27,8 +27,8 @@ export function LocaleSwitch({ value, onChange }: LocaleSwitchProps) {
             onClick={() => onChange(locale)}
             className={
               active
-                ? 'rounded-full bg-(--color-brand) px-3 py-1 text-xs font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-focus)'
-                : 'rounded-full px-3 py-1 text-xs font-semibold text-(--color-ink-muted) hover:text-(--color-ink) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-focus)'
+                ? 'min-h-10 rounded-full bg-(--color-brand) px-3 text-xs font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-focus)'
+                : 'min-h-10 rounded-full px-3 text-xs font-semibold text-(--color-ink-muted) hover:text-(--color-ink) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-focus)'
             }
           >
             {LOCALE_LABELS[locale]}

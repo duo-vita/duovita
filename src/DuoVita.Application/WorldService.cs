@@ -1,5 +1,6 @@
 using DuoVita.Contracts;
 using DuoVita.Domain;
+using Microsoft.Extensions.Options;
 
 namespace DuoVita.Application;
 
@@ -102,11 +103,20 @@ public sealed class AdminService(IWorldReadModel readModel)
     }
 }
 
-/// <summary>Resolves a synthetic identity for login. Unknown identities never create a session.</summary>
-public sealed class SyntheticUserService(ISyntheticUserDirectory directory)
+/// <summary>
+/// Resolves a synthetic identity for login. Unknown identities never create a session, and no session
+/// is issued at all unless synthetic authentication is enabled (Development or Auth:AllowSyntheticAuth).
+/// </summary>
+public sealed class SyntheticUserService(ISyntheticUserDirectory directory, IOptions<AuthOptions> authOptions)
 {
     public async Task<SyntheticUser> RequireAsync(string userName, CancellationToken cancellationToken)
     {
+        if (!authOptions.Value.AllowSyntheticAuth)
+        {
+            // Checked before any lookup so the response never reveals whether an identity exists.
+            throw new DomainException(DomainErrorCode.Forbidden, "Synthetic authentication is disabled.");
+        }
+
         if (string.IsNullOrWhiteSpace(userName))
         {
             throw new DomainException(DomainErrorCode.Validation, "User name is required.");

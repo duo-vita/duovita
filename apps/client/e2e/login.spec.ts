@@ -29,7 +29,27 @@ test.describe('synthetic sign-in', () => {
     await expect(page.getByText('Не удалось загрузить список миров')).toBeVisible();
 
     await page.goto('/worlds/demo-world-1');
-    await expect(page.getByText('Нет доступа к этому миру')).toBeVisible();
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'Нет доступа к этому миру (403)' })
+    ).toBeVisible();
     await saveScreenshot(page, '03-world-forbidden');
+  });
+
+  test('an expired session redirects to login with a reason instead of silently', async ({ page }) => {
+    await installMockApi(page);
+    await loginAs(page, 'alice');
+    await expect(page.getByRole('heading', { name: 'Ваши миры' })).toBeVisible();
+
+    // Simulate the server-side session expiring: the session cookie disappears.
+    await page.context().clearCookies();
+    await page.goto('/worlds/demo-world-1');
+
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(page.getByRole('status')).toContainText('Сессия истекла. Войдите снова, чтобы вернуться в мир.');
+    await expect(page.getByRole('heading', { level: 1, name: 'Вход в демо' })).toBeVisible();
+
+    // The login form is the retry: signing in again returns to the worlds list.
+    await page.getByRole('button', { name: 'Продолжить' }).click();
+    await expect(page.getByRole('heading', { name: 'Ваши миры' })).toBeVisible();
   });
 });

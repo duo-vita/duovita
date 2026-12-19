@@ -10,11 +10,16 @@ public sealed record OutboxEventRecord(
     string PayloadJson,
     DateTimeOffset OccurredAtUtc);
 
-/// <summary>Stored idempotent response for a world operation and client key.</summary>
+/// <summary>
+/// Stored idempotent response for a world operation and client key. Idempotency keys are scoped to
+/// the acting participant: a key recorded by one participant is never replayed to another.
+/// </summary>
 public sealed record IdempotencyRecord(
     string WorldId,
     string Operation,
     string Key,
+    string? Actor,
+    string? RequestFingerprint,
     string ResponseJson,
     int StatusCode,
     DateTimeOffset CreatedAtUtc);
@@ -38,7 +43,9 @@ public sealed record WorldCommitResult(WorldCommitStatus Status, IdempotencyReco
 
 /// <summary>
 /// Persistence port used by the world grain. The single durable writer commits state and outbox
-/// in one PostgreSQL transaction; infrastructure provides the EF Core implementation.
+/// in one PostgreSQL transaction; infrastructure provides the EF Core implementation. A duplicate
+/// idempotency key from another participant is reported as IdempotencyConflict without the stored
+/// response, so the caller can only replay its own recorded result.
 /// </summary>
 public interface IWorldStateStore
 {

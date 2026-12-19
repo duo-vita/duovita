@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import * as Dialog from '@radix-ui/react-dialog';
 import type { CatalogItem } from '@duovita/api-client';
@@ -33,6 +33,7 @@ export function PurchaseProposalDialog({
   const locale = i18n.language;
   const [quantity, setQuantity] = useState(DEFAULT_QUANTITY);
   const [note, setNote] = useState('');
+  const previouslyFocused = useRef<HTMLElement | null>(null);
 
   const validQuantity = Number.isInteger(quantity) && quantity >= 1 && quantity <= 10;
 
@@ -44,13 +45,25 @@ export function PurchaseProposalDialog({
     onOpenChange(openState);
   }
 
+  // Capture the trigger before Radix's (passive) focus scope moves focus into the dialog,
+  // so closing can return focus to the control that opened it instead of dropping to <body>.
+  useLayoutEffect(() => {
+    if (open) previouslyFocused.current = document.activeElement as HTMLElement | null;
+  }, [open]);
+
   return (
     <Dialog.Root open={open} onOpenChange={handleOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/40" />
         <Dialog.Content
-          className="fixed left-1/2 top-1/2 z-50 w-[min(92vw,32rem)] -translate-x-1/2 -translate-y-1/2 rounded-(--radius-lg) border border-(--color-line) bg-(--color-surface) p-6 shadow-(--shadow-soft) focus:outline-none"
+          className="fixed left-1/2 top-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[min(92vw,32rem)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-(--radius-lg) border border-(--color-line) bg-(--color-surface) p-6 shadow-(--shadow-soft) focus:outline-none"
           aria-describedby="proposal-description"
+          aria-modal="true"
+          onCloseAutoFocus={(event) => {
+            // Restore focus to the button that opened the dialog instead of dropping to <body>.
+            event.preventDefault();
+            previouslyFocused.current?.focus();
+          }}
         >
           <Dialog.Title className="text-lg font-semibold text-(--color-ink)">
             {t('catalog.dialogTitle')}
@@ -88,7 +101,7 @@ export function PurchaseProposalDialog({
                 required
               />
               {!validQuantity ? (
-                <p role="alert" className="mt-1 text-xs font-medium text-(--color-danger)">
+                <p role="alert" className="mt-1 text-xs font-medium text-(--color-danger-ink)">
                   {t('errors.badRequest')}
                 </p>
               ) : null}
@@ -108,7 +121,7 @@ export function PurchaseProposalDialog({
             </div>
 
             {error ? (
-              <p role="alert" className="text-sm font-medium text-(--color-danger)">
+              <p role="alert" className="text-sm font-medium text-(--color-danger-ink)">
                 {error}
               </p>
             ) : null}

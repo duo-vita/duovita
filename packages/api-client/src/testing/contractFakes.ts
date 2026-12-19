@@ -9,9 +9,10 @@ import type {
 
 /**
  * Synthetic contract fixtures shared by unit tests and Playwright route mocks.
- * Implements the approved contracts/openapi.json invariants:
- * proposal never debits, confirmation debits exactly once, only the other participant confirms,
- * no negative budget. Never used against a real backend and never contains real user data.
+ * Mirrors the approved contracts/openapi.json invariants and the 001 domain:
+ * proposal never debits but bumps the world version, confirmation debits exactly once,
+ * only the other participant confirms, no negative budget. Never used against a real
+ * backend and never contains real user data.
  */
 
 export const DEMO_WORLD_ID = 'demo-world-1';
@@ -32,24 +33,24 @@ export function catalogResponse(): CatalogResponse {
 
 export function createSession(userName: string): SessionInfo {
   return {
-	userName,
-	isAuthenticated: true,
-	roles: userName === 'admin' ? ['admin'] : []
+    userName,
+    isAuthenticated: true,
+    roles: userName === 'admin' ? ['admin'] : []
   };
 }
 
 export function createWorld(budget = INITIAL_BUDGET): WorldView {
   return {
-	worldId: DEMO_WORLD_ID,
-	version: 1,
-	budget,
-	currency: 'DV',
-	participants: [
-	  { userName: 'alice', displayName: { ru: 'Алиса', en: 'Alice' } },
-	  { userName: 'bob', displayName: { ru: 'Боб', en: 'Bob' } }
-	],
-	inventory: [],
-	createdAtUtc: '2026-01-01T09:00:00Z'
+    worldId: DEMO_WORLD_ID,
+    version: 1,
+    budget,
+    currency: 'DV',
+    participants: [
+      { userName: 'alice', displayName: { ru: 'Алиса', en: 'Alice' } },
+      { userName: 'bob', displayName: { ru: 'Боб', en: 'Bob' } }
+    ],
+    inventory: [],
+    createdAtUtc: '2026-01-01T09:00:00Z'
   };
 }
 
@@ -84,126 +85,144 @@ export class ContractState {
   private sequence = 0;
 
   constructor(budget = INITIAL_BUDGET) {
-	this.world = createWorld(budget);
+    this.world = createWorld(budget);
   }
 
   isParticipant(worldId: string, userName: string): boolean {
-	return (
-	  worldId === this.world.worldId &&
-	  this.world.participants.some((participant) => participant.userName === userName)
-	);
+    return (
+      worldId === this.world.worldId &&
+      this.world.participants.some((participant) => participant.userName === userName)
+    );
   }
 
   propose(command: ProposeCommand): ContractReply<PurchaseView> {
-	if (command.worldId !== this.world.worldId) {
-	  return { status: 404, body: problem('Not Found', 'World not found.', 404) as unknown as PurchaseView };
-	}
-	if (!this.isParticipant(command.worldId, command.proposedBy)) {
-	  return { status: 403, body: problem('Forbidden', 'Participant only.', 403) as unknown as PurchaseView };
-	}
+    if (command.worldId !== this.world.worldId) {
+      return { status: 404, body: problem('Not Found', 'World not found.', 404) as unknown as PurchaseView };
+    }
+    if (!this.isParticipant(command.worldId, command.proposedBy)) {
+      return { status: 403, body: problem('Forbidden', 'Participant only.', 403) as unknown as PurchaseView };
+    }
 
-	const existing = this.proposalsByIdempotencyKey.get(command.idempotencyKey);
-	if (existing) {
-	  return { status: 201, body: { ...existing } };
-	}
+    const existing = this.proposalsByIdempotencyKey.get(command.idempotencyKey);
+    if (existing) {
+      return { status: 201, body: { ...existing } };
+    }
 
-	const item = CATALOG.find((entry) => entry.itemId === command.itemId);
-	if (!item || command.quantity < 1 || command.quantity > 10) {
-	  return {
-		status: 400,
-		body: problem('Bad Request', 'Unknown catalog item or invalid quantity.', 400) as unknown as PurchaseView
-	  };
-	}
+    const item = CATALOG.find((entry) => entry.itemId === command.itemId);
+    if (!item || command.quantity < 1 || command.quantity > 10) {
+      return {
+        status: 400,
+        body: problem('Bad Request', 'Unknown catalog item or invalid quantity.', 400) as unknown as PurchaseView
+      };
+    }
 
-	const totalCost = item.cost * command.quantity;
-	if (totalCost > this.world.budget) {
-	  return { status: 409, body: problem('Conflict', 'Shared budget is insufficient.', 409) as unknown as PurchaseView };
-	}
+    const totalCost = item.cost * command.quantity;
+    // The real API accepts a proposal that exceeds the budget (a proposal never debits);
+    // the insufficient-budget conflict is raised at confirmation time instead.
 
-	this.sequence += 1;
-	const purchase: PurchaseView = {
-	  purchaseId: `00000000-0000-4000-8000-${String(this.sequence).padStart(12, '0')}`,
-	  worldId: this.world.worldId,
-	  itemId: item.itemId,
-	  quantity: command.quantity,
-	  unitCost: item.cost,
-	  totalCost,
-	  status: 'proposed',
-	  proposedBy: command.proposedBy,
-	  confirmedBy: null,
-	  note: command.note ?? null,
-	  createdAtUtc: '2026-01-01T10:00:00Z',
-	  confirmedAtUtc: null,
-	  version: this.world.version
-	};
-	this.purchases.push(purchase);
-	this.proposalsByIdempotencyKey.set(command.idempotencyKey, purchase);
-	return { status: 201, body: { ...purchase } };
+    this.sequence += 1;
+    // A proposal never debits, but it does advance the world version (matching the real domain).
+    this.world = { ...this.world, version: this.world.version + 1 };
+    const purchase: PurchaseView = {
+      purchaseId: `00000000-0000-4000-8000-${String(this.sequence).padStart(12, '0')}`,
+      worldId: this.world.worldId,
+      itemId: item.itemId,
+      quantity: command.quantity,
+      unitCost: item.cost,
+      totalCost,
+      status: 'proposed',
+      proposedBy: command.proposedBy,
+      confirmedBy: null,
+      note: command.note ?? null,
+      createdAtUtc: '2026-01-01T10:00:00Z',
+      confirmedAtUtc: null,
+      // Purchase aggregate version as observed on the real stack: 1 when proposed, 2 when confirmed.
+      version: 1
+    };
+    this.purchases.push(purchase);
+    this.proposalsByIdempotencyKey.set(command.idempotencyKey, purchase);
+    return { status: 201, body: { ...purchase } };
   }
 
   confirm(command: ConfirmCommand): ContractReply<PurchaseView> {
-	if (command.worldId !== this.world.worldId) {
-	  return { status: 404, body: problem('Not Found', 'World not found.', 404) as unknown as PurchaseView };
-	}
-	if (!this.isParticipant(command.worldId, command.confirmedBy)) {
-	  return { status: 403, body: problem('Forbidden', 'Participant only.', 403) as unknown as PurchaseView };
-	}
+    if (command.worldId !== this.world.worldId) {
+      return { status: 404, body: problem('Not Found', 'World not found.', 404) as unknown as PurchaseView };
+    }
+    if (!this.isParticipant(command.worldId, command.confirmedBy)) {
+      return { status: 403, body: problem('Forbidden', 'Participant only.', 403) as unknown as PurchaseView };
+    }
 
-	const alreadyConfirmed = this.confirmsByIdempotencyKey.get(command.idempotencyKey);
-	if (alreadyConfirmed) {
-	  return { status: 200, body: { ...alreadyConfirmed } };
-	}
+    // Idempotent retry with the same key returns the stored result.
+    const alreadyConfirmed = this.confirmsByIdempotencyKey.get(command.idempotencyKey);
+    if (alreadyConfirmed) {
+      return { status: 200, body: { ...alreadyConfirmed } };
+    }
 
-	const purchase = this.purchases.find((entry) => entry.purchaseId === command.purchaseId);
-	if (!purchase) {
-	  return { status: 404, body: problem('Not Found', 'Purchase not found.', 404) as unknown as PurchaseView };
-	}
-	if (purchase.proposedBy === command.confirmedBy) {
-	  return { status: 403, body: problem('Forbidden', 'Only the partner may confirm.', 403) as unknown as PurchaseView };
-	}
-	if (purchase.status === 'confirmed') {
-	  return { status: 200, body: { ...purchase } };
-	}
+    const purchase = this.purchases.find((entry) => entry.purchaseId === command.purchaseId);
+    if (!purchase) {
+      return { status: 404, body: problem('Not Found', 'Purchase not found.', 404) as unknown as PurchaseView };
+    }
+    if (purchase.proposedBy === command.confirmedBy) {
+      // Domain rule: only the other participant may confirm -> conflict, not authorization.
+      return {
+        status: 409,
+        body: problem('Conflict', 'Only the partner may confirm this purchase.', 409) as unknown as PurchaseView
+      };
+    }
+    if (purchase.status === 'confirmed') {
+      // A new idempotency key cannot confirm an already confirmed purchase.
+      return {
+        status: 409,
+        body: problem('Conflict', 'Purchase is already confirmed.', 409) as unknown as PurchaseView
+      };
+    }
+    if (purchase.totalCost > this.world.budget) {
+      // The budget guard lives on confirmation (the only debit), exactly like the real domain.
+      return {
+        status: 409,
+        body: problem('Conflict', 'Insufficient shared budget.', 409) as unknown as PurchaseView
+      };
+    }
 
-	this.world = {
-	  ...this.world,
-	  version: this.world.version + 1,
-	  budget: this.world.budget - purchase.totalCost,
-	  inventory: this.mergeInventory(purchase)
-	};
+    this.world = {
+      ...this.world,
+      version: this.world.version + 1,
+      budget: this.world.budget - purchase.totalCost,
+      inventory: this.mergeInventory(purchase)
+    };
 
-	const confirmed: PurchaseView = {
-	  ...purchase,
-	  status: 'confirmed',
-	  confirmedBy: command.confirmedBy,
-	  confirmedAtUtc: '2026-01-01T10:05:00Z',
-	  version: this.world.version
-	};
-	this.purchases = this.purchases.map((entry) => (entry.purchaseId === confirmed.purchaseId ? confirmed : entry));
-	this.confirmsByIdempotencyKey.set(command.idempotencyKey, confirmed);
-	return { status: 200, body: { ...confirmed } };
+    const confirmed: PurchaseView = {
+      ...purchase,
+      status: 'confirmed',
+      confirmedBy: command.confirmedBy,
+      confirmedAtUtc: '2026-01-01T10:05:00Z',
+      version: 2
+    };
+    this.purchases = this.purchases.map((entry) => (entry.purchaseId === confirmed.purchaseId ? confirmed : entry));
+    this.confirmsByIdempotencyKey.set(command.idempotencyKey, confirmed);
+    return { status: 200, body: { ...confirmed } };
   }
 
   adminView(): AdminWorldView[] {
-	return [
-	  {
-		worldId: this.world.worldId,
-		version: this.world.version,
-		budget: this.world.budget,
-		participants: this.world.participants.map((participant) => participant.userName),
-		purchases: this.purchases.map((purchase) => ({ ...purchase }))
-	  }
-	];
+    return [
+      {
+        worldId: this.world.worldId,
+        version: this.world.version,
+        budget: this.world.budget,
+        participants: this.world.participants.map((participant) => participant.userName),
+        purchases: this.purchases.map((purchase) => ({ ...purchase }))
+      }
+    ];
   }
 
   private mergeInventory(purchase: PurchaseView): WorldView['inventory'] {
-	const inventory = this.world.inventory.map((entry) => ({ ...entry }));
-	const existing = inventory.find((entry) => entry.itemId === purchase.itemId);
-	if (existing) {
-	  existing.quantity += purchase.quantity;
-	  return inventory;
-	}
-	return [...inventory, { itemId: purchase.itemId, quantity: purchase.quantity }];
+    const inventory = this.world.inventory.map((entry) => ({ ...entry }));
+    const existing = inventory.find((entry) => entry.itemId === purchase.itemId);
+    if (existing) {
+      existing.quantity += purchase.quantity;
+      return inventory;
+    }
+    return [...inventory, { itemId: purchase.itemId, quantity: purchase.quantity }];
   }
 }
 

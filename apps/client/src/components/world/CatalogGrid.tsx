@@ -24,7 +24,7 @@ export function CatalogGrid({ items, onPropose, disabled = false }: CatalogGridP
             className="flex items-center justify-between gap-3 rounded-(--radius-md) border border-(--color-line) bg-(--color-surface) p-3"
           >
             <div className="min-w-0">
-              <p className="truncate text-sm font-semibold text-(--color-ink)">{name}</p>
+              <p className="truncate text-sm font-semibold text-(--color-ink)" title={name}>{name}</p>
               <p className="text-xs text-(--color-ink-muted)">{cost}</p>
               <span className="sr-only">{t('catalog.itemLabel', { name, cost: item.cost })}</span>
             </div>
@@ -32,7 +32,8 @@ export function CatalogGrid({ items, onPropose, disabled = false }: CatalogGridP
               type="button"
               onClick={() => onPropose(item)}
               disabled={disabled}
-              className="inline-flex h-10 shrink-0 items-center rounded-(--radius-md) bg-(--color-brand) px-3 text-sm font-semibold text-white hover:bg-(--color-brand-strong) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-focus) focus-visible:ring-offset-2 focus-visible:ring-offset-(--color-canvas) disabled:cursor-not-allowed disabled:opacity-60"
+              aria-label={t('catalog.proposeNamed', { name })}
+              className="inline-flex h-10 shrink-0 items-center rounded-(--radius-md) bg-(--color-brand) px-3 text-sm font-semibold text-white hover:bg-(--color-brand-hover) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-focus) focus-visible:ring-offset-2 focus-visible:ring-offset-(--color-canvas) disabled:cursor-not-allowed disabled:opacity-60"
             >
               {t('catalog.propose')}
             </button>

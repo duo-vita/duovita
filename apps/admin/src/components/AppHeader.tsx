@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useLogout, useSession } from '../api/queries';
 import { useAdminPreferencesStore } from '../stores/preferencesStore';
 import { LocaleSwitch } from './LocaleSwitch';
+import { ThemeToggle } from './ThemeToggle';
 
 export function AppHeader() {
   const { t } = useTranslation();
@@ -26,6 +27,7 @@ export function AppHeader() {
 		<span className="hidden text-sm text-(--color-ink-muted) sm:inline">{t('app.subtitle')}</span>
 		<div className="ml-auto flex items-center gap-2">
 		  <LocaleSwitch value={locale} onChange={(next) => void setLocale(next)} />
+		  <ThemeToggle />
 		  {isAuthenticated ? (
 			<button
 			  type="button"

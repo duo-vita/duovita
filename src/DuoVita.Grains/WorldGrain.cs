@@ -13,6 +13,8 @@ namespace DuoVita.Grains;
 /// <summary>
 /// Single durable writer for one world. Optimistic version checks plus one PostgreSQL transaction
 /// covering world state, purchase row, outbox event and idempotency entry. No other writer exists.
+/// Every operation reloads the aggregate from the store before acting, so the in-memory copy never
+/// goes stale after a concurrent writer won a version race.
 /// </summary>
 public sealed class WorldGrain(
     IWorldStateStore store,
@@ -30,12 +32,13 @@ public sealed class WorldGrain(
     public override async Task OnActivateAsync(CancellationToken cancellationToken)
     {
         await base.OnActivateAsync(cancellationToken);
-        _world = await store.LoadAsync(this.GetPrimaryKeyString(), cancellationToken);
+        _world = await LoadFreshAsync(cancellationToken);
     }
 
     public async Task<WorldGrainResponse> GetStateAsync(CancellationToken cancellationToken)
     {
-        var world = await GetOrLoadWorldAsync(cancellationToken);
+        // Reads always go to the store: a previous writer may have committed after activation.
+        var world = await LoadFreshAsync(cancellationToken);
         if (world is null)
         {
             return Failure("not_found", 404, "World not found.");
@@ -47,13 +50,14 @@ public sealed class WorldGrain(
     public async Task<WorldGrainResponse> ProposeAsync(ProposePurchaseCommand command, CancellationToken cancellationToken)
     {
         var key = IdempotencyKey.Parse(command.IdempotencyKey);
-        var replay = await FindReplayAsync(ProposeOperation, key.Value, cancellationToken);
+        var fingerprint = IdempotencyFingerprint.ForPropose(command.ItemId, command.Quantity, command.Note, command.ProposedBy);
+        var replay = await FindReplayAsync(ProposeOperation, key.Value, command.ProposedBy, fingerprint, cancellationToken);
         if (replay is not null)
         {
             return replay;
         }
 
-        var world = await GetOrLoadWorldAsync(cancellationToken);
+        var world = await LoadFreshAsync(cancellationToken);
         if (world is null)
         {
             return Failure("not_found", 404, "World not found.");
@@ -104,6 +108,8 @@ public sealed class WorldGrain(
                         world.WorldId,
                         ProposeOperation,
                         key.Value,
+                        command.ProposedBy,
+                        fingerprint,
                         JsonSerializer.Serialize(purchaseView, JsonOptions),
                         201,
                         now));
@@ -111,16 +117,19 @@ public sealed class WorldGrain(
                 var result = await store.CommitAsync(commit, cancellationToken);
                 if (result.Status == WorldCommitStatus.Committed)
                 {
+                    _world = world;
                     await RegisterExpiryReminderAsync(purchase.PurchaseId);
                     return new WorldGrainResponse(true, 201, null, null, WorldMapper.ToDto(world), WorldMapper.ToDto(purchase));
                 }
 
                 if (result.Status == WorldCommitStatus.IdempotencyConflict)
                 {
-                    return ToReplay(result.ExistingIdempotency) ?? Failure("conflict", 409, "Idempotency conflict.");
+                    // Only the same actor with the identical request gets the stored response back.
+                    return ToReplay(result.ExistingIdempotency) ?? Failure("conflict", 409, "Idempotency key already used for a different request.");
                 }
 
-                world = await store.LoadAsync(world.WorldId, cancellationToken)
+                // Version conflict: another writer won; retry against the freshly loaded state.
+                world = await LoadFreshAsync(cancellationToken)
                     ?? throw new DomainException(DomainErrorCode.NotFound, "World not found.");
             }
 
@@ -140,13 +149,14 @@ public sealed class WorldGrain(
     public async Task<WorldGrainResponse> ConfirmAsync(ConfirmPurchaseCommand command, CancellationToken cancellationToken)
     {
         var key = IdempotencyKey.Parse(command.IdempotencyKey);
-        var replay = await FindReplayAsync(ConfirmOperation, key.Value, cancellationToken);
+        var fingerprint = IdempotencyFingerprint.ForConfirm(command.PurchaseId, command.ConfirmedBy);
+        var replay = await FindReplayAsync(ConfirmOperation, key.Value, command.ConfirmedBy, fingerprint, cancellationToken);
         if (replay is not null)
         {
             return replay;
         }
 
-        var world = await GetOrLoadWorldAsync(cancellationToken);
+        var world = await LoadFreshAsync(cancellationToken);
         if (world is null)
         {
             return Failure("not_found", 404, "World not found.");
@@ -191,6 +201,8 @@ public sealed class WorldGrain(
                         world.WorldId,
                         ConfirmOperation,
                         key.Value,
+                        command.ConfirmedBy,
+                        fingerprint,
                         JsonSerializer.Serialize(purchaseView, JsonOptions),
                         200,
                         now));
@@ -198,16 +210,17 @@ public sealed class WorldGrain(
                 var result = await store.CommitAsync(commit, cancellationToken);
                 if (result.Status == WorldCommitStatus.Committed)
                 {
+                    _world = world;
                     await UnregisterExpiryReminderAsync(command.PurchaseId);
                     return new WorldGrainResponse(true, 200, null, null, WorldMapper.ToDto(world), WorldMapper.ToDto(purchase));
                 }
 
                 if (result.Status == WorldCommitStatus.IdempotencyConflict)
                 {
-                    return ToReplay(result.ExistingIdempotency) ?? Failure("conflict", 409, "Idempotency conflict.");
+                    return ToReplay(result.ExistingIdempotency) ?? Failure("conflict", 409, "Idempotency key already used for a different request.");
                 }
 
-                world = await store.LoadAsync(world.WorldId, cancellationToken)
+                world = await LoadFreshAsync(cancellationToken)
                     ?? throw new DomainException(DomainErrorCode.NotFound, "World not found.");
             }
 
@@ -224,9 +237,14 @@ public sealed class WorldGrain(
         }
     }
 
+    /// <summary>
+    /// Expires a stale proposal without debiting. Returns the freshly loaded world state, also when the
+    /// purchase was already finalized (idempotent no-op) or when a concurrent writer forced a retry.
+    /// The expiry reminder is released in every outcome so it never keeps ticking for a finalized purchase.
+    /// </summary>
     public async Task<WorldGrainResponse> ExpireAsync(ExpirePurchaseCommand command, CancellationToken cancellationToken)
     {
-        var world = await GetOrLoadWorldAsync(cancellationToken);
+        var world = await LoadFreshAsync(cancellationToken);
         if (world is null)
         {
             return Failure("not_found", 404, "World not found.");
@@ -234,42 +252,69 @@ public sealed class WorldGrain(
 
         try
         {
-            var expectedVersion = world.Version;
-            var now = DateTimeOffset.UtcNow;
-            var purchase = world.Expire(command.PurchaseId, now);
-            if (purchase is null)
+            for (var attempt = 0; attempt < Math.Max(1, worldOptions.Value.MaxCommitRetries); attempt++)
             {
-                return new WorldGrainResponse(true, 200, null, null, WorldMapper.ToDto(world), null);
+                var expectedVersion = world.Version;
+                var now = DateTimeOffset.UtcNow;
+                var purchase = world.Expire(command.PurchaseId, now);
+                if (purchase is null)
+                {
+                    // Unknown or already finalized: nothing to write, but release the reminder.
+                    _world = world;
+                    await UnregisterExpiryReminderAsync(command.PurchaseId);
+                    return new WorldGrainResponse(true, 200, null, null, WorldMapper.ToDto(world), null);
+                }
+
+                var payload = new SignalRWorldEvent(
+                    WorldEventTypes.WorldUpdated,
+                    world.WorldId,
+                    world.Version,
+                    world.Budget,
+                    WorldMapper.ToView(purchase),
+                    now);
+
+                var commit = new WorldCommit(
+                    world,
+                    expectedVersion,
+                    purchase,
+                    new OutboxEventRecord(
+                        Guid.NewGuid(),
+                        world.WorldId,
+                        WorldEventTypes.WorldUpdated,
+                        JsonSerializer.Serialize(payload, JsonOptions),
+                        now),
+                    null);
+
+                var result = await store.CommitAsync(commit, cancellationToken);
+                if (result.Status == WorldCommitStatus.Committed)
+                {
+                    _world = world;
+                    await UnregisterExpiryReminderAsync(command.PurchaseId);
+                    return new WorldGrainResponse(true, 200, null, null, WorldMapper.ToDto(world), WorldMapper.ToDto(purchase));
+                }
+
+                // A concurrent writer (confirm, expire) changed the world: reload and look again.
+                world = await LoadFreshAsync(cancellationToken)
+                    ?? throw new DomainException(DomainErrorCode.NotFound, "World not found.");
             }
 
-            var payload = new SignalRWorldEvent(
-                WorldEventTypes.WorldUpdated,
-                world.WorldId,
-                world.Version,
-                world.Budget,
-                WorldMapper.ToView(purchase),
-                now);
+            // Retries exhausted: report honestly whether the proposal is still pending.
+            if (world.FindPurchase(command.PurchaseId) is { Status: PurchaseStatus.Proposed })
+            {
+                return Failure("conflict", 409, "World changed concurrently; the proposal was not expired.");
+            }
 
-            var commit = new WorldCommit(
-                world,
-                expectedVersion,
-                purchase,
-                new OutboxEventRecord(
-                    Guid.NewGuid(),
-                    world.WorldId,
-                    WorldEventTypes.WorldUpdated,
-                    JsonSerializer.Serialize(payload, JsonOptions),
-                    now),
-                null);
-
-            var result = await store.CommitAsync(commit, cancellationToken);
-            return result.Status == WorldCommitStatus.Committed
-                ? new WorldGrainResponse(true, 200, null, null, WorldMapper.ToDto(world), WorldMapper.ToDto(purchase))
-                : Failure("conflict", 409, "World changed concurrently; the proposal was not expired.");
+            await UnregisterExpiryReminderAsync(command.PurchaseId);
+            return new WorldGrainResponse(true, 200, null, null, WorldMapper.ToDto(world), null);
         }
         catch (DomainException ex)
         {
             return Failure(ex);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "Expiry failed for world {WorldId}", this.GetPrimaryKeyString());
+            return Failure("error", 500, "World operation failed.");
         }
     }
 
@@ -289,21 +334,42 @@ public sealed class WorldGrain(
         await ExpireAsync(new ExpirePurchaseCommand(purchaseId), CancellationToken.None);
     }
 
-    private async Task<World?> GetOrLoadWorldAsync(CancellationToken cancellationToken)
+    /// <summary>Always reads the durable state and refreshes the cached copy.</summary>
+    private async Task<World?> LoadFreshAsync(CancellationToken cancellationToken)
     {
-        if (_world is not null)
-        {
-            return _world;
-        }
-
         _world = await store.LoadAsync(this.GetPrimaryKeyString(), cancellationToken);
         return _world;
     }
 
-    private async Task<WorldGrainResponse?> FindReplayAsync(string operation, string key, CancellationToken cancellationToken)
+    /// <summary>
+    /// Replays a stored response only for the same participant sending the identical request. Keys are
+    /// unique per world and operation, so another participant (or a different request) receives 409 and
+    /// never sees the stored response.
+    /// </summary>
+    private async Task<WorldGrainResponse?> FindReplayAsync(
+        string operation,
+        string key,
+        string actor,
+        string fingerprint,
+        CancellationToken cancellationToken)
     {
         var record = await store.FindIdempotencyAsync(this.GetPrimaryKeyString(), operation, key, cancellationToken);
-        return record is null ? null : ToReplay(record);
+        if (record is null)
+        {
+            return null;
+        }
+
+        if (!string.Equals(record.Actor, actor, StringComparison.Ordinal))
+        {
+            return Failure("conflict", 409, "Idempotency key already used by another participant.");
+        }
+
+        if (!string.Equals(record.RequestFingerprint, fingerprint, StringComparison.Ordinal))
+        {
+            return Failure("conflict", 409, "Idempotency key was already used for a different request.");
+        }
+
+        return ToReplay(record);
     }
 
     private static WorldGrainResponse? ToReplay(IdempotencyRecord? record)
@@ -332,7 +398,7 @@ public sealed class WorldGrain(
         }
 
         // Orleans requires a positive period at or above the one-minute minimum.
-        // The reminder is one-shot in practice: it is unregistered in the first callback.
+        // The reminder is one-shot in practice: it is unregistered on confirm and on expiry.
         await this.RegisterOrUpdateReminder(
             ExpireReminderPrefix + purchaseId,
             worldOptions.Value.ProposalTtl,
@@ -447,6 +513,7 @@ public static class WorldMapper
         purchase.CreatedAtUtc,
         purchase.ConfirmedAtUtc,
         purchase.Version);
+
     public static PurchaseView ToView(Purchase purchase) => new(
         purchase.PurchaseId,
         purchase.WorldId,

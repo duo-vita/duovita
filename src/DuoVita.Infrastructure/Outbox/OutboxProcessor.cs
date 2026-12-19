@@ -51,7 +51,9 @@ public sealed class OutboxProcessor(
         IReadOnlyList<OutboxEventRecord> events;
         try
         {
-            events = await store.ClaimAsync(current.BatchSize, current.MaxAttempts, cancellationToken);
+// The lease doubles as the retry back-off: a failed event is not redelivered before it passes.
+            var lease = TimeSpan.FromSeconds(Math.Max(1, current.RetryBackoffSeconds));
+            events = await store.ClaimAsync(current.BatchSize, current.MaxAttempts, lease, cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -72,6 +74,11 @@ public sealed class OutboxProcessor(
 
                 await publisher.PublishAsync(payload, cancellationToken);
                 await store.MarkPublishedAsync(outboxEvent.EventId, cancellationToken);
+                logger.LogInformation(
+                    "Published outbox event {EventType} for world {WorldId} version {Version}",
+                    outboxEvent.Type,
+                    payload.WorldId,
+                    payload.Version);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

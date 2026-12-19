@@ -9,7 +9,7 @@ import { ThemeToggle } from './ThemeToggle';
 import type { Locale } from '../../i18n';
 
 export function AppHeader() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
   const session = useSession();
@@ -19,6 +19,9 @@ export function AppHeader() {
 
   const isLoginPage = location.pathname === '/login';
   const isAuthenticated = session.data?.isAuthenticated === true;
+  const userName = session.data?.userName ?? '';
+  // Synthetic demo accounts have localized display names; anything else keeps its user name.
+  const displayName = i18n.exists(`auth.participants.${userName}`) ? t(`auth.participants.${userName}`) : userName;
 
   return (
     <header className="border-b border-(--color-line) bg-(--color-surface)">
@@ -30,6 +33,13 @@ export function AppHeader() {
         >
           {t('app.name')}
         </button>
+        <span
+          className="inline-flex items-center gap-1 rounded-full border border-(--color-brand) bg-(--color-brand-soft) px-2 py-0.5 text-xs font-bold text-(--color-brand-ink)"
+          title={t('auth.adultsOnly')}
+        >
+          <span aria-hidden="true">18+</span>
+          <span className="sr-only">{t('auth.adultsOnly')}</span>
+        </span>
         <span className="hidden text-sm text-(--color-ink-muted) sm:inline">{t('app.demo')}</span>
 
         <div className="ml-auto flex items-center gap-2">
@@ -38,7 +48,7 @@ export function AppHeader() {
           {isAuthenticated && !isLoginPage ? (
             <>
               <span className="hidden text-sm text-(--color-ink-muted) md:inline">
-                {t('auth.signedInAs', { name: session.data?.userName ?? '' })}
+                {t('auth.signedInAs', { name: displayName })}
               </span>
               <button
                 type="button"

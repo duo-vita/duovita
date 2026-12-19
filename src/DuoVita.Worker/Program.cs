@@ -19,8 +19,7 @@ builder.Services.AddApplicationCore(builder.Configuration);
 builder.Services.AddMigrations();
 builder.Services.AddInfrastructure(builder.Configuration);
 
-builder.UseOrleansClient(client =>
-    client.AddDuoVitaClient(builder.Configuration, typeof(DuoVita.GrainInterfaces.IWorldGrain).Assembly));
+builder.UseOrleansClient(client => client.AddDuoVitaClient(builder.Configuration));
 
 builder.Services.AddSingleton<IWorldEventPublisher, OrleansWorldEventPublisher>();
 builder.Services.AddHostedService<OverdueReconciliationService>();

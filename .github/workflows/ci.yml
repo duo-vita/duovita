@@ -15,7 +15,7 @@ concurrency:
 
 env:
   DOTNET_VERSION: "10.0.x"
-  NODE_VERSION: "26"
+  NODE_VERSION: "26.13.0"
   PNPM_VERSION: "10.34.10"
   # Synthetic CI-only value; never a real credential.
   POSTGRES_PASSWORD: ci-only-synthetic-not-a-secret
@@ -179,6 +179,7 @@ jobs:
           image-ref: duovita-api:ci
           severity: CRITICAL
           ignore-unfixed: true
+          limit-severities-for-sarif: true
           exit-code: "1"
           format: sarif
           output: trivy-api.sarif
@@ -188,6 +189,21 @@ jobs:
         with:
           name: trivy-api-sarif
           path: trivy-api.sarif
+          retention-days: 14
+      - name: Generate API image SBOM (SPDX)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: duovita-api:ci
+          format: spdx-json
+          output: sbom-api.spdx.json
+          exit-code: "0"
+      - name: Upload API SBOM
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom-api
+          path: sbom-api.spdx.json
+          retention-days: 14
       - name: Trivy image scan (Worker, when present)
         if: hashFiles('src/DuoVita.Worker/Dockerfile') != ''
         uses: aquasecurity/trivy-action@v0.36.0
@@ -195,6 +211,7 @@ jobs:
           image-ref: duovita-worker:ci
           severity: CRITICAL
           ignore-unfixed: true
+          limit-severities-for-sarif: true
           exit-code: "1"
           format: sarif
           output: trivy-worker.sarif

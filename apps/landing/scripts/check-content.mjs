@@ -49,11 +49,20 @@ const forbidden = [
   'proven'
 ];
 
+const overclaims = [
+  'Это указано на каждом экране и в правилах.',
+  'Блокировка, жалоба и выход доступны сразу.',
+  'Жалобы разбирают люди, решение можно обжаловать.',
+  'This is stated on every screen and in the rules.',
+  'Blocking, reporting and leaving are available immediately.',
+  'Reports are reviewed by people and decisions can be appealed.'
+];
+
 for (const [locale, dictionary] of [
   ['ru', flatRu],
   ['en', flatEn]
 ]) {
-  for (const phrase of forbidden) {
+  for (const phrase of [...forbidden, ...overclaims]) {
     for (const [key, value] of Object.entries(dictionary)) {
       if (typeof value === 'string' && value.toLowerCase().includes(phrase)) {
         failures.push(`${locale}.${key} contains forbidden phrase "${phrase}"`);
@@ -66,6 +75,21 @@ const adultsOnlyRu = Object.values(flatRu).some((value) => typeof value === 'str
 const adultsOnlyEn = Object.values(flatEn).some((value) => typeof value === 'string' && value.toLowerCase().includes('adults only'));
 if (!adultsOnlyRu) failures.push('ru copy must state "Только для совершеннолетних"');
 if (!adultsOnlyEn) failures.push('en copy must state "Adults only"');
+
+// Safety copy must not overclaim unimplemented 001 features: every item needs an explicit
+// demo/release/planned marker so readers can tell what exists now and what is planned.
+const transparencyRu = [/демо 001/i, /релизе/i, /планируется/i];
+const transparencyEn = [/demo 001/i, /release/i, /planned/i];
+ru.safety.items.forEach((item, index) => {
+  if (!transparencyRu.some((pattern) => pattern.test(item.body))) {
+    failures.push(`ru safety item ${index + 1} ("${item.title}") must state its demo/release status`);
+  }
+});
+en.safety.items.forEach((item, index) => {
+  if (!transparencyEn.some((pattern) => pattern.test(item.body))) {
+    failures.push(`en safety item ${index + 1} ("${item.title}") must state its demo/release status`);
+  }
+});
 
 const root = join(process.cwd(), 'src');
 const astroFiles = [];
@@ -85,6 +109,22 @@ for (const file of astroFiles) {
   if (/\bfetch\s*\(/.test(source) || source.includes('/api/')) {
     failures.push(`${file} references an API; the landing must stay static and API-free`);
   }
+}
+
+// Both locales ship a real 404 page (Caddy serves /404.html through handle_errors).
+for (const page of ['404.astro', join('en', '404.astro')]) {
+  const source = astroFiles.find((file) => file.endsWith(join('pages', page)));
+  if (!source) failures.push(`missing localized 404 page src/pages/${page}`);
+  else if (!readFileSync(source, 'utf8').includes('{t.notFound.title}')) {
+    failures.push(`src/pages/${page} must render the localized notFound.title`);
+  }
+}
+
+// The header navigation needs its own accessible name, not the language-switch label.
+const header = astroFiles.find((file) => file.endsWith(join('components', 'Header.astro')));
+if (!header) failures.push('missing Header.astro');
+else if (!readFileSync(header, 'utf8').includes('<nav aria-label={t.nav.main}')) {
+  failures.push('Header.astro must label the <nav> with t.nav.main');
 }
 
 const fakeCounts = /\b\d{2,}\s*(пользовател|участник|users|members)\b/i;

@@ -83,7 +83,7 @@ public sealed class WorldStateStoreAtomicityTests : IAsyncLifetime
             expectedVersion,
             purchase,
             new OutboxEventRecord(Guid.NewGuid(), WorldId, outboxType, "{}", now),
-            new IdempotencyRecord(WorldId, "propose", idempotencyKey, "{}", 201, now));
+            new IdempotencyRecord(WorldId, "propose", idempotencyKey, "alice", "fingerprint", "{}", 201, now));
 
         if (outboxType.Length > 32)
         {

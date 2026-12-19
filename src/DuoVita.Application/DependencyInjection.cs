@@ -14,7 +14,20 @@ public static class ApplicationServiceCollectionExtensions
     {
         services.AddOptions<WorldOptions>().Bind(configuration.GetSection(WorldOptions.SectionName));
         services.AddOptions<OutboxOptions>().Bind(configuration.GetSection(OutboxOptions.SectionName));
-        services.AddOptions<AiOptions>().Bind(configuration.GetSection(AiOptions.SectionName));
+services.AddOptions<AiOptions>().Bind(configuration.GetSection(AiOptions.SectionName));
+        // Keep the option consistent with the client selected at registration time (blank means default).
+        services.PostConfigure<AiOptions>(options =>
+        {
+            if (string.IsNullOrWhiteSpace(options.Provider))
+            {
+                options.Provider = new AiOptions().Provider;
+            }
+            else
+            {
+                options.Provider = options.Provider.Trim();
+            }
+        });
+        services.AddOptions<AuthOptions>().Bind(configuration.GetSection(AuthOptions.SectionName));
 
         services.AddValidatorsFromAssembly(typeof(LoginRequestValidator).Assembly);
 

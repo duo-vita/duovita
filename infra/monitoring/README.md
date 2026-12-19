@@ -5,17 +5,37 @@ Architecture baseline: minimal metrics first. No self-hosted Prometheus/Grafana/
 scrapes the API and a node exporter. This directory documents the contract and example rules;
 no monitoring stack is deployed.
 
+## Implementation status
+
+| Item | Status | Owner |
+|---|---|---|
+| `/health` liveness endpoint | verified through Caddy | backend |
+| `/api/health/ready` readiness endpoint | verified through Caddy | backend |
+| Prometheus `/metrics` or OTLP exporter | **NOT VERIFIED** — not implemented in the infra slice | backend |
+| Remote Prometheus scrape config | example added: `prometheus.yml.example` | devops |
+| Alert rules | example added: `alerts.example.yml` | devops |
+| Self-hosted Prometheus/Grafana | deliberately not deployed on the small VPS | — |
+
+The infra slice cannot expose application metrics without backend source changes. The backend must
+expose Prometheus `/metrics` or an OTLP exporter endpoint, then point a remote Prometheus at
+`prometheus.yml.example`. Do not claim metrics are implemented until that endpoint is verified.
+
 ## Health and readiness
 
 | Endpoint | Purpose | Expected |
 |---|---|---|
-| `GET /health` | API liveness/readiness (Caddy routes it) | 200 |
-| `GET https://<domain>/health` | External uptime check | 200 |
+| `GET /health` | liveness (process up, always 200) | 200 |
+| `GET /api/health` | liveness | 200 |
+| `GET /api/health/live` | liveness | 200 |
+| `GET /api/health/ready` | readiness (database + Orleans) | 200 |
+| `GET https://<domain>/api/health/ready` | external readiness check | 200 |
 | `docker compose -f compose.prod.yaml ps` | Container state and health | healthy/running |
 
-Compose gates: `api` depends on `db` healthy and `migrate` completed successfully; `worker`
-depends on `api` healthy; `caddy` depends on `api` healthy. The `migrate` service is one-shot and
-must exit 0 before traffic starts.
+Compose gates: `api` depends on `db` healthy and `migrate` completed successfully and uses
+`/api/health/ready` (not liveness `/health`); `worker` depends on `api` healthy; `caddy` depends on
+`api` healthy. The `migrate` service is one-shot and must exit 0 before traffic starts. The worker
+has no HTTP endpoint: its healthcheck is process liveness (`grep -aq DuoVita.Worker.dll
+/proc/[0-9]*/cmdline`), compatible with `init: true`; do not treat it as readiness.
 
 ## Metrics
 

@@ -1,5 +1,7 @@
 using System.Reflection;
+using DuoVita.Application;
 using DuoVita.Worker.Ai;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Logging.Abstractions;
 using Orleans;
 using Xunit;
@@ -17,7 +19,7 @@ public sealed class AiJobWorkerTests
     public async Task ProcessOneSafely_SwallowsClusterRejectionAndKeepsTheHostAlive()
     {
         var client = DispatchProxy.Create<IClusterClient, ThrowingClientProxy>();
-        var worker = new AiJobWorker(client, null!, null!, NullLogger<AiJobWorker>.Instance);
+        var worker = new AiJobWorker(client, null!, null!, Options.Create(new AiOptions()), NullLogger<AiJobWorker>.Instance);
 
         var processed = await worker.ProcessOneSafelyAsync(CancellationToken.None);
 
@@ -30,7 +32,7 @@ public sealed class AiJobWorkerTests
     {
         var client = DispatchProxy.Create<IClusterClient, ThrowingClientProxy>();
         ((ThrowingClientProxy)(object)client).Exception = new InvalidOperationException("bug");
-        var worker = new AiJobWorker(client, null!, null!, NullLogger<AiJobWorker>.Instance);
+        var worker = new AiJobWorker(client, null!, null!, Options.Create(new AiOptions()), NullLogger<AiJobWorker>.Instance);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             worker.ProcessOneSafelyAsync(CancellationToken.None));

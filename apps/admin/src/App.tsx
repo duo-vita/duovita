@@ -6,6 +6,8 @@ import { LoadingBlock } from './components/feedback';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { AdminLoginPage } from './pages/AdminLoginPage';
 import { ForbiddenPage } from './pages/ForbiddenPage';
+import { NotFoundPage } from './pages/NotFoundPage';
+import { RouteErrorPage } from './pages/RouteErrorPage';
 
 function RequireAdmin() {
   const session = useSession();
@@ -41,12 +43,14 @@ export function AppRouter() {
   const router = createBrowserRouter([
 	{
 	  element: <AppShell />,
+	  errorElement: <RouteErrorPage />,
 	  children: [
 		{ path: '/login', element: <AdminLoginPage /> },
 		{
 		  element: <RequireAdmin />,
 		  children: [{ index: true, element: <AdminDashboardPage /> }]
-		}
+		},
+		{ path: '*', element: <NotFoundPage /> }
 	  ]
 	}
   ]);

@@ -3,10 +3,10 @@ import { cn } from '../lib/cn';
 
 export const badgeVariants = {
   neutral: 'border-(--color-line) bg-(--color-surface-muted) text-(--color-ink-muted)',
-  brand: 'border-transparent bg-(--color-brand-soft) text-(--color-brand-strong)',
+  brand: 'border-transparent bg-(--color-brand-soft) text-(--color-brand-ink)',
   success: 'border-transparent bg-(--color-success-soft) text-(--color-success)',
-  warning: 'border-transparent bg-(--color-brand-soft) text-(--color-brand-strong)',
-  danger: 'border-transparent bg-(--color-danger-soft) text-(--color-danger)'
+  warning: 'border-transparent bg-(--color-brand-soft) text-(--color-brand-ink)',
+  danger: 'border-transparent bg-(--color-danger-soft) text-(--color-danger-ink)'
 } as const;
 
 export interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {

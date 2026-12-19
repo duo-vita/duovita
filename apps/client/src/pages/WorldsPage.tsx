@@ -5,10 +5,12 @@ import { EmptyState } from '../components/feedback/EmptyState';
 import { ErrorState } from '../components/feedback/ErrorState';
 import { LoadingBlock } from '../components/feedback/LoadingBlock';
 import { PageHeader } from '../components/layout/PageHeader';
+import { useDocumentTitle } from '../lib/useDocumentTitle';
 
 export function WorldsPage() {
   const { t } = useTranslation();
   const worlds = useWorlds();
+  useDocumentTitle('worlds.metaTitle');
 
   if (worlds.isPending) {
     return <LoadingBlock labelKey="app.loading" />;

@@ -25,12 +25,21 @@ export function createApartmentGame(
       width: 640,
       height: 360
     },
+    // Scope keyboard listeners to the game container: global window capture would swallow
+    // spaces in text inputs and ArrowUp/ArrowDown in number inputs, and would block page
+    // scrolling with arrows/Space while the game is mounted (WCAG 2.1.1).
+    input: {
+      keyboard: { target: parent }
+    },
     scene: [scene]
   });
 
   if (game.canvas) {
     game.canvas.setAttribute('aria-hidden', 'true');
   }
+
+  // Clicking/touching the scene focuses the focusable container so keyboard controls engage.
+  parent.addEventListener('pointerdown', () => parent.focus());
 
   return {
     move: (direction: Direction) => scene.move(direction),

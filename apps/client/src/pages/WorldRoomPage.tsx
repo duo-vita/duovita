@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router-dom';
 import type { CatalogItem } from '@duovita/api-client';
-import { Alert, AlertDescription, AlertTitle, Button, Card, CardDescription, CardTitle } from '@duovita/ui';
+import { Alert, AlertDescription, Button, Card, CardDescription, CardTitle } from '@duovita/ui';
 import { useConfirmPurchase, useProposePurchase } from '../api/mutations';
 import { useCatalog, usePurchases, useSession, useWorld } from '../api/queries';
 import { ApartmentGame } from '../components/world/ApartmentGame';
@@ -18,11 +18,13 @@ import { LoadingBlock } from '../components/feedback/LoadingBlock';
 import { PageHeader } from '../components/layout/PageHeader';
 import { useWorldLiveUpdates } from '../hooks/useWorldLiveUpdates';
 import { errorMessageKey, isApiError } from '../lib/problem';
+import { useDocumentTitle } from '../lib/useDocumentTitle';
 
 export function WorldRoomPage() {
   const { worldId = '' } = useParams();
   const { t } = useTranslation();
   const navigate = useNavigate();
+  useDocumentTitle('world.metaTitle', { worldId });
 
   const session = useSession();
   const world = useWorld(worldId);
@@ -43,18 +45,25 @@ export function WorldRoomPage() {
   if (world.isError) {
     if (isApiError(world.error) && world.error.status === 403) {
       return (
-        <Alert tone="danger">
-          <AlertTitle>{t('world.accessDeniedTitle')}</AlertTitle>
-          <AlertDescription>{t('world.accessDeniedBody')}</AlertDescription>
-          <div className="mt-3">
-            <Button variant="secondary" onClick={() => void navigate('/')}>
-              {t('app.backHome')}
-            </Button>
-          </div>
-        </Alert>
+        <div className="mx-auto max-w-xl">
+          <PageHeader title={t('world.accessDeniedTitle')} />
+          <Alert tone="danger" aria-label={t('world.accessDeniedTitle')}>
+            <AlertDescription className="mt-0">{t('world.accessDeniedBody')}</AlertDescription>
+            <div className="mt-3">
+              <Button variant="secondary" onClick={() => void navigate('/')}>
+                {t('app.backHome')}
+              </Button>
+            </div>
+          </Alert>
+        </div>
       );
     }
-    return <ErrorState error={world.error} onRetry={() => void world.refetch()} />;
+    return (
+      <>
+        <PageHeader title={t('worlds.worldLabel', { worldId })} />
+        <ErrorState error={world.error} onRetry={() => void world.refetch()} />
+      </>
+    );
   }
 
   const currentUser = session.data?.userName ?? '';
@@ -161,6 +170,7 @@ export function WorldRoomPage() {
             <PurchaseList
               purchases={purchases.data}
               catalog={catalogItems}
+              participants={world.data.participants}
               currentUser={currentUser}
               onConfirm={confirmPurchase}
               confirmingId={confirm.isPending ? (confirm.variables ?? null) : null}

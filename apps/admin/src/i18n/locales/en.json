@@ -1,70 +1,88 @@
 {
   "app": {
-    "name": "DuoVita Admin",
-    "subtitle": "Read-only console",
-    "demo": "Synthetic demo",
-    "skipToContent": "Skip to content",
-    "languageLabel": "Interface language",
-    "languageNames": {
-      "ru": "Русский",
-      "en": "English"
-    },
-    "loading": "Loading…",
-    "retry": "Retry",
-    "refresh": "Refresh",
-    "backToLogin": "Back to sign-in",
-    "signOut": "Sign out"
+	"name": "DuoVita Admin",
+	"subtitle": "Read-only console",
+	"demo": "Synthetic demo",
+	"metaTitle": "DuoVita Admin — read-only console",
+	"metaDescription": "DuoVita admin console: read-only synthetic worlds and purchases. Консоль администратора: синтетические миры и покупки, только для чтения.",
+	"skipToContent": "Skip to content",
+	"languageLabel": "Interface language",
+	"languageNames": {
+	  "ru": "Русский",
+	  "en": "English"
+	},
+	"themeLight": "Switch to the light theme",
+	"themeDark": "Switch to the dark theme",
+	"loading": "Loading…",
+	"retry": "Retry",
+	"refresh": "Refresh",
+	"backToLogin": "Back to sign-in",
+	"signOut": "Sign out"
   },
   "auth": {
-    "title": "Admin console sign-in",
-    "subtitle": "Pick a synthetic account. The admin role grants access to worlds and purchases.",
-    "choose": "Sign in as",
-    "loginButton": "Continue",
-    "loggingIn": "Signing in…",
-    "failed": "Sign-in failed",
-    "roleLabel": "Role: {role}",
-    "roleAdmin": "administrator",
-    "roleParticipant": "participant",
-    "note": "alice is a regular participant: the console shows a 403 state."
+	"metaTitle": "Sign in — DuoVita Admin",
+	"title": "Admin console sign-in",
+	"subtitle": "Pick a synthetic account. The admin role grants access to worlds and purchases.",
+	"choose": "Sign in as",
+	"loginButton": "Continue",
+	"loggingIn": "Signing in…",
+	"failed": "Sign-in failed",
+	"roleLabel": "Role: {role}",
+	"roleAdmin": "administrator",
+	"roleParticipant": "participant",
+	"note": "alice is a regular participant: the console shows a 403 state."
   },
   "forbidden": {
-    "title": "Access denied (403)",
-    "body": "Viewing worlds and purchases requires the administrator role. Sign in as admin.",
-    "back": "Back to sign-in"
+	"title": "Access denied (403)",
+	"body": "Viewing worlds and purchases requires the administrator role. Sign in as admin.",
+	"back": "Back to sign-in"
   },
   "worlds": {
-    "title": "Worlds and purchases",
-    "subtitle": "Synthetic demo data. The console is read-only.",
-    "emptyTitle": "No worlds yet",
-    "emptyBody": "A synthetic world appears after participants sign in.",
-    "loadError": "Could not load worlds",
-    "budget": "Budget",
-    "version": "Version: {version}",
-    "versionColumn": "Version",
-    "participants": "Participants",
-    "purchases": "Purchases",
-    "noPurchases": "No purchases",
-    "count": "{count, plural, one {# purchase} other {# purchases}}",
-    "item": "{name} — {count, plural, one {# pc} other {# pcs}}",
-    "proposedBy": "Proposed by {name}",
-    "confirmedBy": "Confirmed by {name}",
-    "total": "Total: {amount} DV"
+	"title": "Worlds and purchases",
+	"subtitle": "Synthetic demo data. The console is read-only.",
+	"emptyTitle": "No worlds yet",
+	"emptyBody": "A synthetic world appears after participants sign in.",
+	"loadError": "Could not load worlds",
+	"idColumn": "World ID",
+	"budget": "Budget",
+	"versionColumn": "Version",
+	"participants": "Participants",
+	"purchases": "Purchases",
+	"noPurchases": "No purchases",
+	"count": "{count, plural, one {# purchase} other {# purchases}}",
+	"item": "{name} — {count, plural, one {# pc} other {# pcs}}",
+	"unknownItem": "Unknown item ({itemId})",
+	"proposedBy": "Proposed by {name}",
+	"confirmedBy": "Confirmed by {name}",
+	"total": "Total: {amount} DV",
+	"tableLabel": "Worlds and purchases",
+	"scrollRegion": "Worlds and purchases table, scrolls horizontally",
+	"scrollHint": "The table scrolls horizontally: use the left and right arrow keys or Shift + mouse wheel to see the remaining columns."
   },
   "purchases": {
-    "status": {
-      "proposed": "Proposed",
-      "confirmed": "Confirmed",
-      "cancelled": "Cancelled",
-      "expired": "Expired"
-    }
+	"status": {
+	  "proposed": "Proposed",
+	  "confirmed": "Confirmed",
+	  "cancelled": "Cancelled",
+	  "expired": "Expired"
+	}
+  },
+  "notFound": {
+	"title": "Page not found (404)",
+	"body": "The console has no such page. Check the address or go back to the worlds list.",
+	"home": "Go to worlds"
   },
   "errors": {
-    "title": "Something went wrong",
-    "forbidden": "Access denied: this account does not have the administrator role.",
-    "unauthorized": "Sign-in required. The session may have expired.",
-    "notFound": "The object was not found.",
-    "network": "The server is unreachable. Check that the API is running and try again.",
-    "details": "Details: {detail}",
-    "retry": "Try again"
+	"title": "Something went wrong",
+	"forbidden": "Access denied: this account does not have the administrator role.",
+	"unauthorized": "Sign-in required. The session may have expired.",
+	"notFound": "The object was not found.",
+	"network": "The server is unreachable. Check that the API is running and try again.",
+	"genericDetail": "The request did not complete. Try again; if the problem persists, pass the technical details to the administrator.",
+	"technicalDetails": "Technical details",
+	"traceId": "Trace id: {traceId}",
+	"retry": "Try again",
+	"routeErrorTitle": "The page could not be displayed",
+	"routeErrorBody": "Something went wrong while rendering this page. Reload the page or go back to the worlds list."
   }
 }

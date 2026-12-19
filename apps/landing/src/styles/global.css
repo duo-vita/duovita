@@ -13,6 +13,8 @@
   --color-line: var(--dv-line);
   --color-brand: var(--dv-brand);
   --color-brand-strong: var(--dv-brand-strong);
+  --color-brand-hover: var(--dv-brand-hover);
+  --color-brand-ink: var(--dv-brand-ink);
   --color-brand-soft: var(--dv-brand-soft);
   --color-accent: var(--dv-accent);
   --color-accent-soft: var(--dv-accent-soft);
@@ -33,6 +35,8 @@
   --dv-line: #e2d8cd;
   --dv-brand: #8a5a44;
   --dv-brand-strong: #6f4635;
+  --dv-brand-hover: #6f4635;
+  --dv-brand-ink: #6f4635;
   --dv-brand-soft: #f6e9e1;
   --dv-accent: #2f6f6a;
   --dv-accent-soft: #e3f1ef;
@@ -47,8 +51,10 @@
     --dv-ink: #f5eee6;
     --dv-ink-muted: #b8a99b;
     --dv-line: #3a2f27;
-    --dv-brand: #e0a184;
-    --dv-brand-strong: #f0bda6;
+    --dv-brand: #b06045;
+    --dv-brand-strong: #96503a;
+    --dv-brand-hover: #96503a;
+    --dv-brand-ink: #e0a184;
     --dv-brand-soft: #3a2a22;
     --dv-accent: #7fc8c0;
     --dv-accent-soft: #1d3331;

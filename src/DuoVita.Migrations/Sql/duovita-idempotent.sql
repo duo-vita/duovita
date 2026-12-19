@@ -177,5 +177,15 @@ BEGIN
     VALUES ('20261219101816_Initial', '10.0.16');
     END IF;
 END $EF$;
+DO $EF$
+BEGIN
+    IF NOT EXISTS(SELECT 1 FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261219152143_IdempotencyScopingAndOutboxAttempts') THEN
+    ALTER TABLE "OutboxEvents" ADD COLUMN IF NOT EXISTS "LastAttemptUtc" timestamp with time zone;
+    ALTER TABLE "IdempotencyKeys" ADD COLUMN IF NOT EXISTS "Actor" character varying(32);
+    ALTER TABLE "IdempotencyKeys" ADD COLUMN IF NOT EXISTS "RequestFingerprint" character varying(64);
+    INSERT INTO "__EFMigrationsHistory" ("MigrationId", "ProductVersion")
+    VALUES ('20261219152143_IdempotencyScopingAndOutboxAttempts', '10.0.15');
+    END IF;
+END $EF$;
 COMMIT;
 

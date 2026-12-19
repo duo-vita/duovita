@@ -6,11 +6,11 @@ const en = {
     'DuoVita is a shared miniature life for two adults: one apartment, tasks, a pet and one budget. Adults only. Not a psychological assessment.',
   skipToContent: 'Skip to content',
   nav: {
+    main: 'Main navigation',
     how: 'How it works',
     safety: 'Safety',
     about: 'About',
-    languageSwitch: 'Русская версия',
-    languageLabel: 'Language'
+    languageSwitch: 'Русская версия'
   },
   hero: {
     badge: 'Adults only',
@@ -64,19 +64,19 @@ const en = {
     items: [
       {
         title: 'Adults only',
-        body: 'DuoVita is intended for adults. This is stated on every screen and in the rules.'
+        body: 'DuoVita is intended for adults only. In the release the age restriction will be stated on every screen and in the rules; in demo 001 it is shown on the sign-in screen.'
       },
       {
         title: 'Consent and boundaries',
-        body: 'No forced contact. Blocking, reporting and leaving are available immediately.'
+        body: 'Forced contact is excluded. Blocking, reporting and leaving are mandatory product requirements; in demo 001 only signing out is implemented.'
       },
       {
         title: 'Respectful communication',
-        body: 'Harassment, unwanted sexualization and unsolicited explicit images without consent are prohibited. Respectful flirting remains possible.'
+        body: 'Harassment, unwanted sexualization and unsolicited explicit images without consent are prohibited by the rules; demo 001 has no chat.'
       },
       {
         title: 'Moderation with appeal',
-        body: 'Reports are reviewed by people and decisions can be appealed.'
+        body: 'Human moderation with an appeal is planned; it is not implemented in demo 001.'
       }
     ],
     closing:

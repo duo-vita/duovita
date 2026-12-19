@@ -31,4 +31,13 @@
     root * /srv
     file_server
   }
+
+  # Serve the built Astro 404 pages with a real 404 status (not a blank response).
+  # English routes (/en/*) get /en/404.html; every other route gets the Russian page.
+  handle_errors {
+    @en path /en/*
+    rewrite @en /en/404.html
+    rewrite * /404.html
+    file_server
+  }
 }

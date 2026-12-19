@@ -6,6 +6,7 @@ import { useLogin } from '../api/queries';
 import { useSession } from '../api/queries';
 import { ErrorState } from '../components/feedback';
 import { PageHeader } from '../components/PageHeader';
+import { useDocumentTitle } from '../lib/useDocumentTitle';
 
 const ACCOUNTS = ['admin', 'alice'] as const;
 type Account = (typeof ACCOUNTS)[number];
@@ -16,6 +17,7 @@ export function AdminLoginPage() {
   const session = useSession();
   const login = useLogin();
   const [selected, setSelected] = useState<Account>('admin');
+  useDocumentTitle('auth.metaTitle');
 
   useEffect(() => {
     if (session.data?.isAuthenticated) navigate('/', { replace: true });
@@ -42,8 +44,8 @@ export function AdminLoginPage() {
                     key={account}
                     className={
                       active
-                        ? 'flex cursor-pointer flex-col gap-1 rounded-(--radius-lg) border-2 border-(--color-brand) bg-(--color-brand-soft) p-4'
-                        : 'flex cursor-pointer flex-col gap-1 rounded-(--radius-lg) border-2 border-(--color-line) bg-(--color-surface) p-4 hover:border-(--color-ink-muted)'
+                        ? 'flex cursor-pointer flex-col gap-1 rounded-(--radius-lg) border-2 border-(--color-brand) bg-(--color-brand-soft) p-4 focus-within:ring-2 focus-within:ring-(--color-focus) focus-within:ring-offset-2'
+                        : 'flex cursor-pointer flex-col gap-1 rounded-(--radius-lg) border-2 border-(--color-line) bg-(--color-surface) p-4 hover:border-(--color-ink-muted) focus-within:ring-2 focus-within:ring-(--color-focus) focus-within:ring-offset-2'
                     }
                   >
                     <input

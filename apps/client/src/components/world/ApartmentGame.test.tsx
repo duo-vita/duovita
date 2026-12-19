@@ -25,14 +25,18 @@ describe('ApartmentGame', () => {
     useGameStore.getState().resetTasks();
     await renderWithProviders(<ApartmentGame />);
 
-    const buttons = screen.getAllByRole('button', { name: 'Отметить дело' });
-    expect(buttons).toHaveLength(3);
-    await user.click(buttons[0]!);
+    const buttons = screen.getAllByRole('button', { name: /^Отметить дело: / });
+    expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual([
+      'Отметить дело: Полить растение',
+      'Отметить дело: Помыть посуду',
+      'Отметить дело: Разобрать диван'
+    ]);
+    await user.click(screen.getByRole('button', { name: 'Отметить дело: Полить растение' }));
 
     expect(useGameStore.getState().tasks.plant).toBe(true);
     expect(useGameStore.getState().completedCount).toBe(1);
     expect(screen.getByText('Выполнено 1 из 3')).toBeInTheDocument();
     expect(screen.getByText('Дело выполнено: Полить растение')).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: 'Отметить дело' })).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: /^Отметить дело: / })).toHaveLength(2);
   });
 });

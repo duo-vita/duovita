@@ -34,11 +34,8 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddSingleton<IWorldEventPublisher, EventBusWorldEventPublisher>();
         services.AddHostedService<OutboxProcessor>();
 
-        services.AddSingleton<IChatClient>(serviceProvider =>
-        {
-            var options = serviceProvider.GetRequiredService<Microsoft.Extensions.Options.IOptions<AiOptions>>();
-            return new DeterministicMockChatClient(options.Value.DefaultModelId);
-        });
+        services.AddOptions<IdentityOptions>().Bind(configuration.GetSection(IdentityOptions.SectionName));
+        AddAiChatClient(services, configuration);
         services.AddSingleton<ILifeAgent, MicrosoftExtensionsAiLifeAgent>();
         services.AddSingleton<ITranslationService, AiTranslationService>();
         services.AddSingleton<IScenarioSchemaValidator, ScenarioSchemaValidator>();
@@ -48,5 +45,40 @@ public static class InfrastructureServiceCollectionExtensions
             .AddCheck<OrleansSiloHealthCheck>("orleans", tags: ["ready"]);
 
         return services;
+    }
+
+    /// <summary>
+    /// Ai:Provider selects the chat client: "Mock" (default) registers the deterministic offline client;
+    /// "MicrosoftExtensionsAI" expects the host to have registered an IChatClient (any
+    /// Microsoft.Extensions.AI provider) before AddInfrastructure. Anything else fails fast at startup.
+    /// </summary>
+    private static void AddAiChatClient(IServiceCollection services, IConfiguration configuration)
+    {
+// The selection is made at registration time so a misconfigured host fails fast; the default comes
+        // from AiOptions itself so the option and the registered client can never disagree.
+        var configuredProvider = configuration[$"{AiOptions.SectionName}:Provider"];
+        var provider = string.IsNullOrWhiteSpace(configuredProvider) ? new AiOptions().Provider : configuredProvider.Trim();
+        if (string.Equals(provider, "Mock", StringComparison.OrdinalIgnoreCase))
+        {
+            services.AddSingleton<IChatClient>(serviceProvider =>
+            {
+                var options = serviceProvider.GetRequiredService<Microsoft.Extensions.Options.IOptions<AiOptions>>();
+                return new DeterministicMockChatClient(options.Value.DefaultModelId);
+            });
+            return;
+        }
+
+        if (string.Equals(provider, "MicrosoftExtensionsAI", StringComparison.OrdinalIgnoreCase))
+        {
+            if (services.All(descriptor => descriptor.ServiceType != typeof(IChatClient)))
+            {
+                throw new InvalidOperationException(
+                    "Ai:Provider=MicrosoftExtensionsAI requires the host to register an IChatClient (a Microsoft.Extensions.AI provider) before AddInfrastructure.");
+            }
+
+            return;
+        }
+
+        throw new InvalidOperationException($"Unknown Ai:Provider '{provider}'; expected 'Mock' or 'MicrosoftExtensionsAI'.");
     }
 }

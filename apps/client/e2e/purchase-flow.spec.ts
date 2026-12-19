@@ -20,7 +20,7 @@ test.describe('shared purchase flow', () => {
 
     // Alice proposes 2 × flowers (240 DV) — a proposal must not debit.
     const flowersCard = alice.locator('ul > li', { hasText: 'Цветы' }).first();
-    await flowersCard.getByRole('button', { name: 'Предложить' }).click();
+    await flowersCard.getByRole('button', { name: 'Предложить: Цветы' }).click();
     const dialog = alice.getByRole('dialog');
     await expect(dialog).toBeVisible();
     await dialog.getByLabel('Количество').fill('2');
@@ -33,10 +33,11 @@ test.describe('shared purchase flow', () => {
     const proposeCall = api.calls.find((call) => call.method === 'POST' && call.url.endsWith('/purchases'));
     expect(proposeCall?.headers['idempotency-key']).toMatch(/^[\w-]{8,128}$/);
     expect(api.state.world.budget).toBe(1000);
+    expect(api.state.world.version).toBe(2);
 
     // Bob refreshes (no live hub in the mocked environment) and confirms.
     await bob.getByRole('button', { name: 'Обновить данные' }).click();
-    const confirmButton = bob.getByRole('button', { name: 'Подтвердить покупку' });
+    const confirmButton = bob.getByRole('button', { name: 'Подтвердить покупку: Цветы' });
     await expect(confirmButton).toBeVisible();
     await confirmButton.click();
     await expect(bob.getByText('Покупка подтверждена')).toBeVisible();
@@ -54,7 +55,7 @@ test.describe('shared purchase flow', () => {
     expect(api.state.world.budget).toBe(760);
     expect(api.state.purchases).toHaveLength(1);
     expect(api.state.purchases[0]?.status).toBe('confirmed');
-    expect(api.state.world.version).toBe(2);
+    expect(api.state.world.version).toBe(3);
 
     await aliceContext.close();
     await bobContext.close();
@@ -67,12 +68,12 @@ test.describe('shared purchase flow', () => {
     await openFirstWorld(page);
 
     const flowersCard = page.locator('ul > li', { hasText: 'Цветы' }).first();
-    await flowersCard.getByRole('button', { name: 'Предложить' }).click();
+    await flowersCard.getByRole('button', { name: 'Предложить: Цветы' }).click();
     const dialog = page.getByRole('dialog');
     await dialog.getByRole('button', { name: 'Предложить покупку' }).click();
     await expect(page.getByText('Предложение отправлено партнёру')).toBeVisible();
 
-    await expect(page.getByRole('button', { name: 'Подтвердить покупку' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Подтвердить покупку/ })).toHaveCount(0);
     await expect(page.getByText('Вы предложили')).toBeVisible();
     await saveScreenshot(page, '07-own-proposal-no-confirm');
   });

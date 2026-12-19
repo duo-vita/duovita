@@ -8,6 +8,7 @@ RUN dotnet publish src/DuoVita.Migrations/DuoVita.Migrations.csproj -c Release -
 FROM mcr.microsoft.com/dotnet/runtime:10.0 AS final
 WORKDIR /app
 COPY --from=build /app/publish .
+RUN apt-get update && apt-get install -y --no-install-recommends --only-upgrade perl-base && rm -rf /var/lib/apt/lists/*
 USER $APP_UID
 ENV DOTNET_EnableDiagnostics=0
 ENTRYPOINT ["dotnet", "DuoVita.Migrations.dll"]

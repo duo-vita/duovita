@@ -8,6 +8,9 @@ public static class HealthEndpoints
 {
     private const string Stage = "foundation";
 
+    /// <summary>Minimal public liveness payload; dependency detail is only exposed by the readiness endpoints.</summary>
+    private sealed record LivenessView(string Status);
+
     private static readonly string Version =
         typeof(HealthEndpoints).Assembly.GetName().Version?.ToString(3) ?? "0.1.0";
 
@@ -23,10 +26,11 @@ public static class HealthEndpoints
         .Produces<HealthView>(StatusCodes.Status200OK);
 
         // Root liveness alias required by Docker healthchecks and CI (Caddy routes /api/* without stripping).
-        app.MapGet("/health", () => Results.Json(new HealthView(HealthValues.Ok, Stage, HealthValues.Ok, HealthValues.Ok, Version)))
+        // It is intentionally minimal (no dependency detail); readiness lives at /api/health/ready.
+        app.MapGet("/health", () => Results.Json(new LivenessView(HealthValues.Ok)))
             .AllowAnonymous()
             .WithTags("health")
-            .Produces<HealthView>(StatusCodes.Status200OK);
+            .ExcludeFromDescription();
         group.MapGet("/live", () => Results.Json(new HealthView(HealthValues.Ok, Stage, HealthValues.Ok, HealthValues.Ok, Version)))
         .Produces<HealthView>(StatusCodes.Status200OK);
 

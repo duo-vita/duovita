@@ -67,6 +67,8 @@ public sealed class WorldStateStore(DuoVitaDbContext dbContext) : IWorldStateSto
                 entity.WorldId,
                 entity.Operation,
                 entity.Key,
+                entity.Actor,
+                entity.RequestFingerprint,
                 entity.ResponseJson,
                 entity.StatusCode,
                 entity.CreatedAtUtc);
@@ -92,7 +94,10 @@ public sealed class WorldStateStore(DuoVitaDbContext dbContext) : IWorldStateSto
                 if (duplicate is not null)
                 {
                     await transaction.RollbackAsync(cancellationToken);
-                    return new WorldCommitResult(WorldCommitStatus.IdempotencyConflict, duplicate);
+                    // Only the participant who recorded the key, with the identical request, may replay it.
+                    return new WorldCommitResult(
+                        WorldCommitStatus.IdempotencyConflict,
+                        IsSameRequest(duplicate, commit.Idempotency) ? duplicate : null);
                 }
 
                 dbContext.IdempotencyKeys.Add(new IdempotencyEntity
@@ -100,6 +105,8 @@ public sealed class WorldStateStore(DuoVitaDbContext dbContext) : IWorldStateSto
                     WorldId = commit.Idempotency.WorldId,
                     Operation = commit.Idempotency.Operation,
                     Key = commit.Idempotency.Key,
+                    Actor = commit.Idempotency.Actor,
+                    RequestFingerprint = commit.Idempotency.RequestFingerprint,
                     ResponseJson = commit.Idempotency.ResponseJson,
                     StatusCode = commit.Idempotency.StatusCode,
                     CreatedAtUtc = commit.Idempotency.CreatedAtUtc,
@@ -172,7 +179,11 @@ public sealed class WorldStateStore(DuoVitaDbContext dbContext) : IWorldStateSto
                     commit.Idempotency.Operation,
                     commit.Idempotency.Key,
                     cancellationToken);
-            return new WorldCommitResult(WorldCommitStatus.IdempotencyConflict, existing);
+            return new WorldCommitResult(
+                WorldCommitStatus.IdempotencyConflict,
+                existing is not null && commit.Idempotency is { } candidate && IsSameRequest(existing, candidate)
+                    ? existing
+                    : null);
         }
         catch
         {
@@ -181,6 +192,11 @@ public sealed class WorldStateStore(DuoVitaDbContext dbContext) : IWorldStateSto
             throw;
         }
     }
+
+    /// <summary>A replay is legitimate only for the same participant sending the identical request.</summary>
+    private static bool IsSameRequest(IdempotencyRecord existing, IdempotencyRecord candidate) =>
+        string.Equals(existing.Actor, candidate.Actor, StringComparison.Ordinal)
+        && string.Equals(existing.RequestFingerprint, candidate.RequestFingerprint, StringComparison.Ordinal);
 
     private static void SynchronizeInventory(WorldEntity entity, IReadOnlyDictionary<string, int> inventory)
     {

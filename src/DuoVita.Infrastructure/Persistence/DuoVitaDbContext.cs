@@ -83,6 +83,8 @@ public sealed class DuoVitaDbContext(DbContextOptions<DuoVitaDbContext> options)
             entity.Property(idempotency => idempotency.WorldId).HasMaxLength(64);
             entity.Property(idempotency => idempotency.Operation).HasMaxLength(16);
             entity.Property(idempotency => idempotency.Key).HasMaxLength(128);
+            entity.Property(idempotency => idempotency.Actor).HasMaxLength(32);
+            entity.Property(idempotency => idempotency.RequestFingerprint).HasMaxLength(64);
         });
 
         modelBuilder.Entity<SyntheticUserEntity>(entity =>

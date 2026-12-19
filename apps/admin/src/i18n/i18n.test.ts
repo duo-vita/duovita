@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { applyDocumentMetadata } from '../lib/documentMetadata';
 import { initI18n } from './index';
 import i18n from './index';
 import en from './locales/en.json';
@@ -51,5 +52,32 @@ describe('admin i18n', () => {
     await initI18n('en');
     expect(i18n.t('forbidden.title')).toContain('403');
     expect(i18n.t('errors.forbidden')).toContain('administrator');
+  });
+
+  it('provides localized document metadata and applies it to the document', async () => {
+    document.head.insertAdjacentHTML('beforeend', '<meta name="description" content="static placeholder">');
+    await initI18n('ru');
+    expect(i18n.t('app.metaTitle')).toContain('DuoVita Admin');
+    expect(i18n.t('app.metaDescription')).not.toBe('app.metaDescription');
+    expect(i18n.t('auth.metaTitle')).toContain('DuoVita Admin');
+
+    applyDocumentMetadata();
+    expect(document.title).toBe(i18n.t('app.metaTitle'));
+    expect(document.documentElement.lang).toBe('ru');
+    expect(document.querySelector('meta[name="description"]')?.getAttribute('content')).toBe(i18n.t('app.metaDescription'));
+
+    await initI18n('en');
+    expect(i18n.t('app.metaTitle')).not.toBe(i18n.t('app.metaTitle', { lng: 'ru' }));
+    expect(i18n.t('app.metaDescription')).not.toBe('app.metaDescription');
+    applyDocumentMetadata();
+    expect(document.documentElement.lang).toBe('en');
+    expect(document.title).toBe(i18n.t('app.metaTitle'));
+  });
+
+  it('does not ship replaced or unused keys', () => {
+    for (const flat of [flatRu, flatEn]) {
+      expect(flat).not.toHaveProperty('errors.details');
+      expect(flat).not.toHaveProperty('worlds.version');
+    }
   });
 });

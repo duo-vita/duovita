@@ -26,6 +26,8 @@ public sealed class TestSiloConfigurator : ISiloConfigurator
             {
                 ["ConnectionStrings:DuoVita"] = ConnectionString,
                 ["World:ProposalTtl"] = "00:00:02",
+                ["Ai:JobLeaseSeconds"] = "1",
+                ["Ai:MaxJobAttempts"] = "2",
                 ["Orleans:ServiceId"] = "duovita-tests",
                 ["Orleans:ClusterId"] = "duovita-tests",
             })
@@ -36,7 +38,7 @@ public sealed class TestSiloConfigurator : ISiloConfigurator
             options.ServiceId = "duovita-tests";
             options.ClusterId = "duovita-tests";
         });
-        siloBuilder.AddDuoVitaSilo(configuration, typeof(DuoVita.Grains.WorldGrain).Assembly);
+        siloBuilder.AddDuoVitaSilo(configuration);
         siloBuilder.Services.AddApplicationCore(configuration);
         siloBuilder.Services.AddInfrastructure(configuration);
     }
@@ -62,15 +64,48 @@ public sealed class OrleansFixture : IAsyncLifetime
 
     public string ConnectionString { get; private set; } = string.Empty;
 
+    /// <summary>Runs a statement against the test database, for simulating a concurrent durable writer.</summary>
+    public async Task<int> ExecuteAsync(string sql, params (string Name, object Value)[] parameters)
+    {
+        await using var connection = new NpgsqlConnection(ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        foreach (var (name, value) in parameters)
+        {
+            command.Parameters.AddWithValue(name, value);
+        }
+
+        return await command.ExecuteNonQueryAsync();
+    }
+
+    /// <summary>Reads a single scalar from the test database.</summary>
+    public async Task<object?> ScalarAsync(string sql, params (string Name, object Value)[] parameters)
+    {
+        await using var connection = new NpgsqlConnection(ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        foreach (var (name, value) in parameters)
+        {
+            command.Parameters.AddWithValue(name, value);
+        }
+
+        return await command.ExecuteScalarAsync();
+    }
+
     public TestCluster Cluster =>
         _cluster ?? throw new InvalidOperationException("Orleans fixture is not initialized.");
+
+    // TestingHost instantiates the configurators itself, so the connection string can only travel through a
+    // static field. xUnit runs test classes (each with its own fixture, container and database) in parallel;
+    // the gate makes sure the static is set and consumed by exactly one cluster deployment at a time.
+    private static readonly SemaphoreSlim ClusterDeploymentGate = new(1, 1);
 
     public async Task InitializeAsync()
     {
         await _container.StartAsync();
         ConnectionString = _container.GetConnectionString();
-        TestSiloConfigurator.ConnectionString = ConnectionString;
-
         await InitializeSchemaAsync(ConnectionString);
         _cluster = await StartClusterAsync();
     }
@@ -109,14 +144,23 @@ public sealed class OrleansFixture : IAsyncLifetime
         await OrleansSchemaInitializer.InitializeAsync(connectionString, CancellationToken.None);
     }
 
-    private static async Task<TestCluster> StartClusterAsync()
+    private async Task<TestCluster> StartClusterAsync()
     {
-        var cluster = new TestClusterBuilder(1)
-            .AddSiloBuilderConfigurator<TestSiloConfigurator>()
-            .AddClientBuilderConfigurator<TestClientConfigurator>()
-            .Build();
+        await ClusterDeploymentGate.WaitAsync();
+        try
+        {
+            TestSiloConfigurator.ConnectionString = ConnectionString;
+            var cluster = new TestClusterBuilder(1)
+                .AddSiloBuilderConfigurator<TestSiloConfigurator>()
+                .AddClientBuilderConfigurator<TestClientConfigurator>()
+                .Build();
 
-        await cluster.DeployAsync();
-        return cluster;
+            await cluster.DeployAsync();
+            return cluster;
+        }
+        finally
+        {
+            ClusterDeploymentGate.Release();
+        }
     }
 }

@@ -20,6 +20,20 @@ pnpm --filter @duovita/landing test       # scripts/check-content.mjs
 - No research-response consent checkbox (`type="checkbox"`) anywhere in the Astro sources.
 - No `fetch(`/`/api/` references: the landing stays static and API-free.
 - No fabricated user counts, no "hypothesis" wording and no validity/proven claims.
+- Safety copy must not overclaim unimplemented 001 features: present-tense claims such as
+  "available immediately" or "reviewed by people" are rejected, and every safety item must state
+  its demo/release/planned status explicitly.
+- Both locales ship a localized 404 page (`src/pages/404.astro`, `src/pages/en/404.astro`), and the
+  header `<nav>` is labelled with `nav.main` instead of the language-switch label.
+
+## 404 pages
+
+`pnpm --filter @duovita/landing build` runs `scripts/postbuild.mjs` after Astro so the output
+contains both `dist/404.html` (Russian) and `dist/en/404.html` (English; Astro's directory format
+only emits `en/404/index.html`). The server must serve them with a real 404 status: the repository
+`infra/Caddyfile` uses `handle_errors { rewrite * /404.html; file_server }`, which serves the Russian
+page for every error path; routing `/en/*` errors to `/en/404.html` is an infra (Caddy) change
+outside this package.
 
 ## Design
 

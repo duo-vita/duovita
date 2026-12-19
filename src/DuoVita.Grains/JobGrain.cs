@@ -1,4 +1,6 @@
+using DuoVita.Application;
 using DuoVita.GrainInterfaces;
+using Microsoft.Extensions.Options;
 using Orleans;
 using Orleans.Providers;
 using Orleans.Runtime;
@@ -27,19 +29,17 @@ public sealed class JobState
     [Id(8)] public DateTimeOffset UpdatedAtUtc { get; set; }
 }
 
-public static class JobStatuses
-{
-    public const string Queued = "queued";
-    public const string InProgress = "in-progress";
-    public const string Succeeded = "succeeded";
-    public const string Failed = "failed";
-}
-
-/// <summary>Persisted worker job state backed by the Orleans ADO.NET storage provider.</summary>
+/// <summary>
+/// Persisted worker job state backed by the Orleans ADO.NET storage provider. A job can be claimed
+/// MaxJobAttempts times; a crash of the owning worker is tolerated because an in-progress claim is
+/// reclaimable after JobLeaseSeconds, and the job becomes terminally failed once the budget is spent.
+/// </summary>
 [StorageProvider(ProviderName = DuoVitaStorageProviders.JobStore)]
-public sealed class JobGrain : Grain<JobState>, IJobGrain
+public sealed class JobGrain(IOptions<AiOptions> aiOptions) : Grain<JobState>, IJobGrain
 {
-    private static readonly TimeSpan ClaimLease = TimeSpan.FromMinutes(5);
+    private TimeSpan Lease => TimeSpan.FromSeconds(Math.Max(1, aiOptions.Value.JobLeaseSeconds));
+
+    private int MaxAttempts => Math.Max(1, aiOptions.Value.MaxJobAttempts);
 
     public override Task OnActivateAsync(CancellationToken cancellationToken)
     {
@@ -66,23 +66,44 @@ public sealed class JobGrain : Grain<JobState>, IJobGrain
         return ToDto();
     }
 
-    public async Task<bool> TryClaimAsync()
+    public async Task<JobClaimResult> TryClaimAsync()
     {
         var now = DateTimeOffset.UtcNow;
         var isQueued = string.Equals(State.Status, JobStatuses.Queued, StringComparison.Ordinal);
         var isStaleInProgress = string.Equals(State.Status, JobStatuses.InProgress, StringComparison.Ordinal)
-            && now - State.UpdatedAtUtc > ClaimLease;
+            && now - State.UpdatedAtUtc > Lease;
+
+        if (string.Equals(State.Status, JobStatuses.Succeeded, StringComparison.Ordinal))
+        {
+            return JobClaimResult.Busy;
+        }
+
+        // A terminally failed job is spent forever: report the exhausted budget instead of "busy" so
+        // the queue can stop redelivering it.
+        var isTerminalFailure = string.Equals(State.Status, JobStatuses.Failed, StringComparison.Ordinal);
+        if (isTerminalFailure || ((isQueued || isStaleInProgress) && State.Attempts >= MaxAttempts))
+        {
+            if (!isTerminalFailure)
+            {
+                State.Status = JobStatuses.Failed;
+                State.Error = $"Job exceeded the maximum of {MaxAttempts} attempts.";
+                State.UpdatedAtUtc = now;
+                await WriteStateAsync();
+            }
+
+            return JobClaimResult.Exhausted;
+        }
 
         if (!isQueued && !isStaleInProgress)
         {
-            return false;
+            return JobClaimResult.Busy;
         }
 
         State.Status = JobStatuses.InProgress;
         State.Attempts++;
         State.UpdatedAtUtc = now;
         await WriteStateAsync();
-        return true;
+        return JobClaimResult.Claimed;
     }
 
     public async Task<JobDto> CompleteAsync(string outputJson)
@@ -95,11 +116,25 @@ public sealed class JobGrain : Grain<JobState>, IJobGrain
         return ToDto();
     }
 
+    /// <summary>
+    /// Records a failed attempt. Jobs with attempts left return to the queue for a retry; jobs that
+    /// spent their budget become terminally failed so a poison job can never loop forever.
+    /// </summary>
     public async Task<JobDto> FailAsync(string errorMessage)
     {
-        State.Status = JobStatuses.Failed;
+        var now = DateTimeOffset.UtcNow;
         State.Error = errorMessage;
-        State.UpdatedAtUtc = DateTimeOffset.UtcNow;
+        State.UpdatedAtUtc = now;
+        if (State.Attempts >= MaxAttempts)
+        {
+            State.Status = JobStatuses.Failed;
+            State.Error = $"Job failed after {State.Attempts} attempts: {errorMessage}";
+        }
+        else
+        {
+            State.Status = JobStatuses.Queued;
+        }
+
         await WriteStateAsync();
         return ToDto();
     }
@@ -118,39 +153,99 @@ public sealed class JobGrain : Grain<JobState>, IJobGrain
         State.UpdatedAtUtc);
 }
 
-/// <summary>Durable FIFO queue of pending AI job ids, also backed by Orleans storage.</summary>
+[GenerateSerializer]
+public sealed class InFlightJob
+{
+    [Id(0)] public string JobId { get; set; } = string.Empty;
+
+    [Id(1)] public DateTimeOffset ClaimedAtUtc { get; set; }
+}
+
+[GenerateSerializer]
+public sealed class JobQueueState
+{
+    [Id(0)] public List<string> Pending { get; set; } = [];
+
+    [Id(1)] public List<InFlightJob> InFlight { get; set; } = [];
+}
+
+/// <summary>
+/// Durable FIFO queue of pending AI job ids, also backed by Orleans storage. A dequeued id stays
+/// recorded as in-flight until the worker acknowledges it; if the worker crashes, the id is
+/// redelivered once its lease expires, so a job can never get stuck silently.
+/// </summary>
 [StorageProvider(ProviderName = DuoVitaStorageProviders.JobStore)]
-public sealed class AiJobQueueGrain : Grain<List<string>>, IAiJobQueueGrain
+public sealed class AiJobQueueGrain : Grain<JobQueueState>, IAiJobQueueGrain
 {
     public override Task OnActivateAsync(CancellationToken cancellationToken)
     {
-        State ??= [];
+        State ??= new JobQueueState();
         return base.OnActivateAsync(cancellationToken);
     }
 
     public async Task EnqueueAsync(string jobId)
     {
-        State ??= [];
-        if (!State.Contains(jobId, StringComparer.Ordinal))
+        State ??= new JobQueueState();
+        if (State.Pending.Contains(jobId)
+            || State.InFlight.Any(job => string.Equals(job.JobId, jobId, StringComparison.Ordinal)))
         {
-            State.Add(jobId);
-            await WriteStateAsync();
+            return;
         }
+
+        State.Pending.Add(jobId);
+        await WriteStateAsync();
     }
 
-    public async Task<string?> TryDequeueAsync()
+    public async Task<string?> TryDequeueAsync(TimeSpan lease)
     {
-        State ??= [];
-        if (State.Count == 0)
+        State ??= new JobQueueState();
+        var now = DateTimeOffset.UtcNow;
+
+        // Redeliver in-flight jobs whose owner never acknowledged them (crash or lease expiry).
+        var stale = State.InFlight.FirstOrDefault(job => now - job.ClaimedAtUtc > lease);
+        if (stale is not null)
+        {
+            stale.ClaimedAtUtc = now;
+            await WriteStateAsync();
+            return stale.JobId;
+        }
+
+        if (State.Pending.Count == 0)
         {
             return null;
         }
 
-        var jobId = State[0];
-        State.RemoveAt(0);
+        var jobId = State.Pending[0];
+        State.Pending.RemoveAt(0);
+        State.InFlight.Add(new InFlightJob { JobId = jobId, ClaimedAtUtc = now });
         await WriteStateAsync();
         return jobId;
     }
 
-    public Task<int> GetLengthAsync() => Task.FromResult(State?.Count ?? 0);
+    /// <summary>Acknowledges a finished (succeeded or terminally failed) job and forgets it.</summary>
+    public async Task CompleteAsync(string jobId)
+    {
+        State ??= new JobQueueState();
+        var removed = State.InFlight.RemoveAll(job => string.Equals(job.JobId, jobId, StringComparison.Ordinal));
+        if (removed > 0)
+        {
+            await WriteStateAsync();
+        }
+    }
+
+    /// <summary>Moves a failed-but-retryable job back to the end of the pending queue.</summary>
+    public async Task RetryAsync(string jobId)
+    {
+        State ??= new JobQueueState();
+        var wasInFlight = State.InFlight.RemoveAll(job => string.Equals(job.JobId, jobId, StringComparison.Ordinal)) > 0;
+        if (!wasInFlight && State.Pending.Contains(jobId))
+        {
+            return;
+        }
+
+        State.Pending.Add(jobId);
+        await WriteStateAsync();
+    }
+
+    public Task<int> GetLengthAsync() => Task.FromResult((State?.Pending.Count ?? 0) + (State?.InFlight.Count ?? 0));
 }

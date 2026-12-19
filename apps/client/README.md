@@ -73,15 +73,35 @@ signing secrets are stored in the repository.
 
 | Platform | Result on this Windows workstation |
 | --- | --- |
-| `android` | `cap add android` and `cap sync android` succeeded; the platform is committed under `android/`. |
-| `ios` | `cap add ios` created the Xcode project but failed with `EPERM` creating the Capacitor SPM symlink; the incomplete `ios/` directory was removed. iOS requires macOS + Xcode. |
+| `android` | `cap add android` and `cap sync android` succeeded; the platform sources are committed under `android/`. |
+| `ios` | `cap add ios` copied the template but failed with `EPERM` creating the Capacitor SPM symlink (`ios/App/CapApp-SPM/symlinks/capacitor-ios`); the incomplete `ios/` directory was removed. Only `ios/README.md` is committed with the one-command macOS setup. Native iOS build: **NOT VERIFIED**. |
+
+### Native API base
+
+Capacitor loads the web build from `https://localhost`, so relative `/api` and `/hubs` paths would hit
+the native shell. `src/lib/apiBase.ts` configures `@duovita/api-client` (HTTP mutator and the SignalR
+hub URL) with `VITE_API_BASE_URL` at build time; on native platforms it must be an absolute URL,
+web builds keep relative paths (`src/lib/apiBase.test.ts` and `packages/api-client/src/http.test.ts`
+prove both cases). For development inside the shell you can temporarily set `server.url` in
+`capacitor.config.ts` (do not commit it).
+
+Native hardening applied to `android/app/src/main/AndroidManifest.xml`:
+`android:allowBackup="false"`, `android:usesCleartextTraffic="false"` and
+`android:networkSecurityConfig="@xml/network_security_config"` (system CAs only, cleartext
+disabled everywhere). `minSdkVersion` is unchanged.
+
+`android/app/src/main/assets/public/**` is **generated** by `cap sync` and is gitignored
+(`apps/client/.gitignore`). Always run
+`pnpm --filter @duovita/client build && pnpm --filter @duovita/client cap:sync` before a native
+build so the Android project matches the current web build; committed sources never contain a
+stale copy of the web bundle.
 
 Prerequisites for native builds (not installed here, so **NOT VERIFIED**):
 
 - Android Studio (or Gradle + Android SDK), JDK 17+, `ANDROID_HOME`; then
   `pnpm --filter @duovita/client build`, `pnpm --filter @duovita/client cap:sync`,
   `pnpm --filter @duovita/client exec cap run android`.
-- iOS: macOS with Xcode and CocoaPods/SPM; `cap sync ios`, open `ios/App/App.xcworkspace`.
+- iOS: macOS with Xcode (SPM); see `ios/README.md` for the exact one-command setup.
 - Device checks: secure storage (`@capacitor/preferences`), keyboard/touch controls, safe-area
   layout, offline shell launch, and the same purchase flow against a staging API.
 
@@ -89,14 +109,35 @@ Prerequisites for native builds (not installed here, so **NOT VERIFIED**):
 
 `playwright.config.ts` declares exactly two browser projects: `chromium` and `firefox`.
 `e2e/fixtures.ts` installs the contract-faithful `MockApi` with `page.route`, so the suite needs no
-backend and no real user data. Covered: sign-in, RU/EN switch + persistence, propose/confirm across
-two browser contexts with exactly one debit, idempotency headers, the outsider 403 state, axe
-WCAG A/AA scans and screenshots (`e2e/screenshots/`). Service workers are blocked in e2e because
+backend and no real user data. Covered: sign-in, the session-expired redirect reason, RU/EN switch +
+persistence, propose/confirm across two browser contexts with exactly one debit, idempotency headers,
+the outsider 403 state, keyboard/input/scroll behaviour with the Phaser scene mounted, dialog focus
+return and landscape reflow, and axe WCAG A/AA scans in light and dark themes at 1280x800, 390x800,
+360x800 and 568x320. Evidence screenshots are written to the git-ignored
+`apps/client/e2e-artifacts/screenshots` (not Playwright's `test-results`, which is wiped at the
+start of every run). Service workers are blocked in e2e because
 the production Workbox shell would otherwise bypass the route mocks; the SW contract is verified
-separately from the build output.
+separately from the build output. `webServer.reuseExistingServer` is `!process.env.CI`, so CI always
+builds and starts a fresh server while local runs may reuse one.
+
+### Live smoke against the real API (opt-in)
+
+`e2e/live-api-smoke.spec.ts` is the only spec that exercises the real backend (no route mocks). It is
+skipped unless `LIVE_SMOKE=1`; `vite preview` proxies `/api` and `/hubs` to `VITE_API_PROXY_TARGET`:
+
+```powershell
+docker compose up -d --build
+$env:LIVE_SMOKE = '1'; $env:VITE_API_PROXY_TARGET = 'http://127.0.0.1:8080'
+pnpm --filter @duovita/client e2e live-api-smoke
+```
+
+It uses the synthetic `alice`/`bob` sessions only and asserts before/after state relatively because
+the real database persists between runs.
 
 ## Environment
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `VITE_API_PROXY_TARGET` | `http://localhost:56932` | Dev proxy for `/api` and `/hubs`. |
+| `VITE_API_PROXY_TARGET` | `http://localhost:56932` | Dev and preview proxy for `/api` and `/hubs`. |
+| `VITE_API_BASE_URL` | empty (relative) | Absolute API base for native (Capacitor) builds; must be `http(s)://…` on native platforms. |
+| `LIVE_SMOKE` | unset | `1` enables `e2e/live-api-smoke.spec.ts` against the real API through the preview proxy. |

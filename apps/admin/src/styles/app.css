@@ -19,3 +19,18 @@ body {
   min-height: 100vh;
   flex-direction: column;
 }
+
+@supports (padding: max(0px)) {
+  body {
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+
+  header {
+    padding-top: env(safe-area-inset-top);
+  }
+
+  #root {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}

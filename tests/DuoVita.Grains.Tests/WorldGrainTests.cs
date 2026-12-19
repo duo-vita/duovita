@@ -151,7 +151,7 @@ public sealed class WorldGrainTests : IClassFixture<OrleansFixture>
         const string jobId = "job-restart-1";
         var job = _fixture.Cluster.Client.GetGrain<IJobGrain>(jobId);
         await job.EnqueueAsync("translation", "{\"text\":\"hello\",\"targetLocale\":\"ru\"}");
-        Assert.True(await job.TryClaimAsync());
+        Assert.Equal(JobClaimResult.Claimed, await job.TryClaimAsync());
         Assert.Equal("in-progress", (await job.GetAsync()).Status);
 
         var restarted = await _fixture.RestartAsync();

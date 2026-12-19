@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { installFetchMock } from '@duovita/api-client/testing';
 import { LoginPage } from './LoginPage';
@@ -56,7 +56,12 @@ describe('LoginPage', () => {
     await user.click(screen.getByRole('button', { name: 'Продолжить' }));
 
     expect(await screen.findByText('Не удалось войти. Попробуйте ещё раз.')).toBeInTheDocument();
-    expect(screen.getByText('Детали: Unknown synthetic user.')).toBeInTheDocument();
+    // The raw server detail never appears as primary copy; it stays inside the technical details.
+    expect(screen.getByText(/Действие не выполнено\./)).toBeInTheDocument();
+    const technical = screen.getByText('Технические детали').closest('details');
+    expect(technical).not.toBeNull();
+    expect(within(technical as HTMLElement).getByText('Unknown synthetic user.')).toBeInTheDocument();
+    expect(screen.queryByText(/Детали: Unknown synthetic user\./)).toBeNull();
   });
 
   it('switches copy to English', async () => {

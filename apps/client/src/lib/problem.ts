@@ -23,9 +23,13 @@ export function errorMessageKey(error: unknown): string {
   return 'errors.network';
 }
 
-/** Human-readable detail for the error block; null when the server sent nothing. */
+/** Raw server detail or message: technical only, never shown as the primary localized copy. */
 export function errorDetail(error: unknown): string | null {
   if (isApiError(error)) return error.problem?.detail ?? error.message;
   if (error instanceof Error && error.message) return error.message;
   return null;
+}
+
+export function errorTraceId(error: unknown): string | null {
+  return isApiError(error) ? (error.problem?.traceId ?? null) : null;
 }

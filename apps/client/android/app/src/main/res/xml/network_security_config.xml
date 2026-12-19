@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  DuoVita network security policy: cleartext HTTP is disabled everywhere.
+  The app only talks to the DuoVita API over HTTPS (or the local Capacitor https scheme).
+  Native builds remain NOT VERIFIED on this workstation (no JDK/Android SDK).
+-->
+<network-security-config>
+	<base-config cleartextTrafficPermitted="false">
+		<trust-anchors>
+			<certificates src="system" />
+		</trust-anchors>
+	</base-config>
+</network-security-config>

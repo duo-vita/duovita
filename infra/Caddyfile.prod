@@ -32,7 +32,14 @@
 	reverse_proxy api:8080
   }
 
-  # Landing is deployed separately; the API host only serves the API.
+  # Landing is deployed separately; production must keep OpenAPI internal.
+  # Its vhost must use the same error routing as infra/Caddyfile:
+  #   handle_errors {
+  #     @en path /en/*
+  #     rewrite @en /en/404.html
+  #     rewrite * /404.html
+  #     file_server
+  #   }
   handle {
 	respond "Not found" 404
   }

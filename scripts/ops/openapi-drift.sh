@@ -24,7 +24,7 @@ else
   STARTED=1
   echo "==> Starting synthetic stack"
   docker compose up --build -d
-  curl --retry 30 --retry-delay 2 --retry-all-errors --fail "$BASE_URL/health" >/dev/null
+  curl --retry 30 --retry-delay 2 --retry-all-errors --fail "$BASE_URL/api/health/ready" >/dev/null
   echo "==> Fetching generated OpenAPI"
   if curl -fsS "$BASE_URL/swagger/v1/swagger.json" -o "$OUT_DIR/generated.json" 2>/dev/null; then
   echo "    using /swagger/v1/swagger.json"

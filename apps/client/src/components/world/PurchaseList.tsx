@@ -1,12 +1,14 @@
 import { useTranslation } from 'react-i18next';
-import type { CatalogItem, PurchaseView } from '@duovita/api-client';
+import type { CatalogItem, ParticipantView, PurchaseView } from '@duovita/api-client';
 import { Badge, Button } from '@duovita/ui';
 import { formatDateTime, formatNumber } from '../../lib/format';
-import { localizedName } from '../../lib/localized';
+import { localizedName, participantName } from '../../lib/localized';
 
 interface PurchaseListProps {
   purchases: PurchaseView[];
   catalog: CatalogItem[];
+  /** World participants: used to show localized display names instead of raw user names. */
+  participants?: ParticipantView[];
   currentUser: string;
   onConfirm: (purchaseId: string) => void;
   confirmingId: string | null;
@@ -22,12 +24,20 @@ const STATUS_TONE: Record<string, 'success' | 'brand' | 'neutral' | 'danger'> = 
 export function PurchaseList({
   purchases,
   catalog,
+  participants = [],
   currentUser,
   onConfirm,
   confirmingId
 }: PurchaseListProps) {
   const { t, i18n } = useTranslation();
   const locale = i18n.language;
+
+  function actorName(userName: string): string {
+    const participant = participants.find((entry) => entry.userName === userName);
+    return participant ? participantName(participant, locale) : userName;
+  }
+
+  const currentUserName = actorName(currentUser);
 
   if (purchases.length === 0) {
     return (
@@ -65,9 +75,11 @@ export function PurchaseList({
                 <p className="mt-1 text-xs text-(--color-ink-muted)">
                   {purchase.proposedBy === currentUser
                     ? t('purchases.proposedByYou')
-                    : t('purchases.proposedBy', { name: purchase.proposedBy })}
+                    : t('purchases.proposedBy', { name: actorName(purchase.proposedBy) })}
                   {purchase.status === 'confirmed' && purchase.confirmedBy
-                    ? ` · ${t('purchases.confirmedBy', { name: purchase.confirmedBy })}`
+                    ? ` · ${t('purchases.confirmedBy', {
+                        name: purchase.confirmedBy === currentUser ? currentUserName : actorName(purchase.confirmedBy)
+                      })}`
                     : ''}
                 </p>
                 {purchase.note ? (
@@ -82,7 +94,12 @@ export function PurchaseList({
                   {t(`purchases.status.${purchase.status}`)}
                 </Badge>
                 {canConfirm ? (
-                  <Button size="sm" onClick={() => onConfirm(purchase.purchaseId)} disabled={isConfirming}>
+                  <Button
+                    size="sm"
+                    onClick={() => onConfirm(purchase.purchaseId)}
+                    disabled={isConfirming}
+                    aria-label={t('purchases.confirmNamed', { name })}
+                  >
                     {isConfirming ? t('purchases.confirming') : t('purchases.confirm')}
                   </Button>
                 ) : null}

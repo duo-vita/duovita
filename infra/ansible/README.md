@@ -34,6 +34,19 @@ ansible-playbook -i infra/ansible/inventory.ini infra/ansible/playbook.yml
 - Kernel: rp_filter, syncookies, redirect/source-route restrictions, dmesg restriction.
 - fail2ban: optional sshd jail (default on).
 
+## Test
+
+The play fails fast when `duovita_allowed_ssh_cidrs` is empty; SSH is never opened to the world.
+Verify the guard before applying:
+
+```bash
+ansible-playbook -i infra/ansible/inventory.ini infra/ansible/playbook.yml --check --diff
+```
+
+Expected with the default empty list: the `Require approved SSH CIDRs` assertion fails. Set at
+least one approved CIDR in `infra/ansible/group_vars/all.yml` or the inventory, then re-run the
+check and apply only on an approved host.
+
 ## Safety
 
 - SSH hardening can lock you out. Keep an open session, use `--check --diff` first, and verify

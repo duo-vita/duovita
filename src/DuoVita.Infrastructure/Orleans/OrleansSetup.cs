@@ -25,8 +25,7 @@ public static class OrleansSetup
 
     public static ISiloBuilder AddDuoVitaSilo(
         this ISiloBuilder builder,
-        IConfiguration configuration,
-        params System.Reflection.Assembly[] applicationParts)
+        IConfiguration configuration)
     {
         var connectionString = ResolveConnectionString(configuration);
 
@@ -81,8 +80,7 @@ public static class OrleansSetup
 
     public static IClientBuilder AddDuoVitaClient(
         this IClientBuilder builder,
-        IConfiguration configuration,
-        params System.Reflection.Assembly[] applicationParts)
+        IConfiguration configuration)
     {
         var connectionString = ResolveConnectionString(configuration);
 

@@ -2,6 +2,7 @@ using System.Text.Json;
 using DuoVita.Application;
 using DuoVita.Domain;
 using DuoVita.GrainInterfaces;
+using Microsoft.Extensions.Options;
 using Orleans;
 using Orleans.Runtime;
 
@@ -16,10 +17,13 @@ public sealed class AiJobWorker(
     IClusterClient clusterClient,
     ITranslationService translationService,
     IScenarioSchemaValidator scenarioValidator,
+    IOptions<AiOptions> aiOptions,
     ILogger<AiJobWorker> logger) : BackgroundService
 {
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(2);
     private const string QueueKey = "ai-jobs";
+
+    private TimeSpan Lease => TimeSpan.FromSeconds(Math.Max(1, aiOptions.Value.JobLeaseSeconds));
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -59,15 +63,24 @@ public sealed class AiJobWorker(
     public async Task<bool> ProcessOneAsync(CancellationToken cancellationToken)
     {
         var queue = clusterClient.GetGrain<IAiJobQueueGrain>(QueueKey);
-        var jobId = await queue.TryDequeueAsync();
+        var jobId = await queue.TryDequeueAsync(Lease);
         if (string.IsNullOrWhiteSpace(jobId))
         {
             return false;
         }
 
         var jobGrain = clusterClient.GetGrain<IJobGrain>(jobId);
-        if (!await jobGrain.TryClaimAsync())
+        var claim = await jobGrain.TryClaimAsync();
+        if (claim == JobClaimResult.Busy)
         {
+            // Another worker owns the job; the queue redelivers it if that worker never acknowledges.
+            return true;
+        }
+
+        if (claim == JobClaimResult.Exhausted)
+        {
+            await queue.CompleteAsync(jobId);
+            logger.LogWarning("AI job {JobId} exhausted its attempts and is terminally failed", jobId);
             return true;
         }
 
@@ -76,12 +89,22 @@ public sealed class AiJobWorker(
         {
             var result = await ExecuteAsync(job, cancellationToken);
             await jobGrain.CompleteAsync(JsonSerializer.Serialize(result, JsonOptions));
+            await queue.CompleteAsync(jobId);
             logger.LogInformation("AI job {JobId} of kind {Kind} succeeded", jobId, job.Kind);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             logger.LogWarning(exception, "AI job {JobId} of kind {Kind} failed", jobId, job.Kind);
-            await jobGrain.FailAsync(exception.Message);
+            var failed = await jobGrain.FailAsync(exception.Message);
+            if (string.Equals(failed.Status, JobStatuses.Failed, StringComparison.Ordinal))
+            {
+                await queue.CompleteAsync(jobId);
+            }
+            else
+            {
+                // Attempts remain: make the job pending again instead of waiting for the lease.
+                await queue.RetryAsync(jobId);
+            }
         }
 
         return true;

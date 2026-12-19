@@ -18,7 +18,7 @@ export function ParticipantsList({ world, currentUser }: ParticipantsListProps) 
         const isCurrentUser = participant.userName === currentUser;
         return (
           <li key={participant.userName}>
-            <Badge tone={isCurrentUser ? 'brand' : 'neutral'}>
+            <Badge tone={isCurrentUser ? 'brand' : 'neutral'} title={displayName}>
               {displayName}
               <span className="font-normal">· {isCurrentUser ? t('world.you') : t('world.partner')}</span>
             </Badge>

@@ -5,6 +5,7 @@ import {
   type HubConnection
 } from '@microsoft/signalr';
 import type { SignalRWorldEvent } from '../generated/model';
+import { toAbsoluteUrl } from '../http';
 
 export type WorldHubStatus = 'disconnected' | 'connecting' | 'connected' | 'reconnecting';
 export type WorldEventHandler = (event: SignalRWorldEvent) => void;
@@ -38,7 +39,7 @@ export interface WorldHub {
 
 export function createWorldHub(options: WorldHubOptions = {}): WorldHub {
   const connection: HubConnection = new HubConnectionBuilder()
-    .withUrl(options.hubPath ?? WORLD_HUB_PATH, {
+    .withUrl(toAbsoluteUrl(options.hubPath ?? WORLD_HUB_PATH), {
       withCredentials: true,
       accessTokenFactory: options.accessTokenFactory
     })

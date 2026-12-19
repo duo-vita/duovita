@@ -14,6 +14,9 @@ public sealed class ApiFixture : IAsyncLifetime
 
     public string ConnectionString { get; private set; } = string.Empty;
 
+    /// <summary>Host services of the Development factory (for example the identity cache used by auth tests).</summary>
+    public IServiceProvider Services => _factory.Services;
+
     public Uri BaseAddress => _factory.Server.BaseAddress;
 
     public HttpMessageHandler CreateHandler() => _factory.Server.CreateHandler();
@@ -23,6 +26,24 @@ public sealed class ApiFixture : IAsyncLifetime
         {
             AllowAutoRedirect = false,
             HandleCookies = false,
+        });
+
+    /// <summary>
+    /// Creates a derived factory with the same database but its own host. Used for Production-environment
+    /// and configuration-flag scenarios; Orleans gets a separate cluster id and ports so the two hosts
+    /// never share grains, and the outbox relay is disabled so the Development host keeps its events.
+    /// </summary>
+    public WebApplicationFactory<Program> CreateIsolatedFactory(Action<IWebHostBuilder>? configure = null) =>
+        _factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Orleans:SiloPort", "12111");
+            builder.UseSetting("Orleans:GatewayPort", "31000");
+            builder.UseSetting("Orleans:ClusterId", "duovita-api-tests-isolated");
+            builder.UseSetting("Orleans:ServiceId", "duovita-api-tests-isolated");
+            builder.UseSetting("Orleans:AdvertisedHost", string.Empty);
+            builder.UseSetting("Outbox:Enabled", "false");
+            builder.UseSetting("Logging:LogLevel:Default", "Warning");
+            configure?.Invoke(builder);
         });
 
     public HttpClient CreateClient() =>

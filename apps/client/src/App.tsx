@@ -9,6 +9,11 @@ import { NotFoundPage } from './pages/NotFoundPage';
 import { WorldRoomPage } from './pages/WorldRoomPage';
 import { WorldsPage } from './pages/WorldsPage';
 
+/** Router state carried to /login so the page can explain why the user was redirected. */
+export interface LoginLocationState {
+  reason?: 'session-expired';
+}
+
 function RequireSession() {
   const session = useSession();
 
@@ -17,7 +22,9 @@ function RequireSession() {
   }
 
   if (session.isError || !session.data?.isAuthenticated) {
-    return <Navigate to="/login" replace />;
+    // A failed session check (401/network) means the cookie is gone: redirect with a reason
+    // instead of silently landing on the login form.
+    return <Navigate to="/login" replace state={{ reason: 'session-expired' } satisfies LoginLocationState} />;
   }
 
   return <Outlet />;

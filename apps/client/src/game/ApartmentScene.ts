@@ -55,12 +55,16 @@ export class ApartmentScene extends Phaser.Scene {
     const keyboard = this.input.keyboard;
     if (keyboard) {
       this.wasd = {
-        up: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.W),
-        down: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.S),
-        left: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.A),
-        right: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.D),
-        interact: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.E)
+        up: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.W, false),
+        down: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.S, false),
+        left: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.A, false),
+        right: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.D, false),
+        interact: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.E, false)
       };
+      // Drop every capture (createCursorKeys captures arrows/space/shift) so Phaser never
+      // calls preventDefault on page-level keys: text inputs keep spaces, number inputs keep
+      // ArrowUp/ArrowDown, and the page still scrolls with arrows/Space (WCAG 2.1.1).
+      keyboard.clearCaptures();
     }
 
     this.prompt = this.add

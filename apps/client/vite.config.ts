@@ -11,6 +11,12 @@ import { VitePWA } from 'vite-plugin-pwa';
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   const proxyTarget = env.VITE_API_PROXY_TARGET ?? 'http://localhost:56932';
+  // Same-origin /api and /hubs forwarding keeps the HttpOnly session cookie valid in dev and
+  // in `vite preview` (used by the opt-in live smoke e2e against the Compose stack).
+  const proxy = {
+    '/api': { target: proxyTarget, changeOrigin: false },
+    '/hubs': { target: proxyTarget, changeOrigin: false, ws: true }
+  };
 
   return {
     plugins: [
@@ -70,12 +76,9 @@ export default defineConfig(({ mode }) => {
     server: {
       port: 5173,
       strictPort: true,
-      proxy: {
-        '/api': { target: proxyTarget, changeOrigin: false },
-        '/hubs': { target: proxyTarget, changeOrigin: false, ws: true }
-      }
+      proxy
     },
-    preview: { port: 4173, strictPort: true },
+    preview: { port: 4173, strictPort: true, proxy },
     build: {
       target: 'es2022',
       // No production source maps: keeps the Workbox shell and the Capacitor asset copy small.

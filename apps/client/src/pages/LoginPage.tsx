@@ -1,11 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Button, Card, CardDescription } from '@duovita/ui';
+import { Alert, Button, Card, CardDescription } from '@duovita/ui';
 import { useLogin } from '../api/mutations';
 import { useSession } from '../api/queries';
 import { ErrorState } from '../components/feedback/ErrorState';
 import { PageHeader } from '../components/layout/PageHeader';
+import { useDocumentTitle } from '../lib/useDocumentTitle';
+import type { LoginLocationState } from '../App';
 
 const PARTICIPANTS = ['alice', 'bob', 'mallory'] as const;
 type Participant = (typeof PARTICIPANTS)[number];
@@ -13,9 +15,14 @@ type Participant = (typeof PARTICIPANTS)[number];
 export function LoginPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const location = useLocation();
   const session = useSession();
   const login = useLogin();
   const [selected, setSelected] = useState<Participant>('alice');
+  useDocumentTitle('auth.metaTitle');
+
+  const state = (location.state ?? null) as LoginLocationState | null;
+  const sessionExpired = state?.reason === 'session-expired';
 
   useEffect(() => {
     if (session.data?.isAuthenticated) {
@@ -33,6 +40,22 @@ export function LoginPage() {
   return (
     <div className="mx-auto max-w-2xl">
       <PageHeader title={t('auth.title')} subtitle={t('auth.subtitle')} />
+
+      {sessionExpired ? (
+        <Alert tone="info" role="status" className="mb-4">
+          {t('auth.sessionExpired')}
+        </Alert>
+      ) : null}
+
+      <p className="mb-4 flex items-start gap-2 rounded-(--radius-md) border border-(--color-brand) bg-(--color-brand-soft) px-3 py-2 text-sm text-(--color-ink)">
+        <span
+          aria-hidden="true"
+          className="mt-0.5 rounded-full bg-(--color-brand) px-2 py-0.5 text-xs font-bold text-white"
+        >
+          18+
+        </span>
+        <span>{t('auth.adultsOnlyNote')}</span>
+      </p>
 
       <Card>
         <form onSubmit={handleSubmit} className="space-y-5">

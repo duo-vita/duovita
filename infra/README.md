@@ -1,25 +1,20 @@
 # Infrastructure — DuoVita
 
-Status: **production candidate**. Nothing here has been deployed to a real host, no domain or
-cloud provider is configured, and no production approval exists. The local Compose stack builds
-the real API, worker and landing images; db/api/web are healthy through Caddy, landing and OpenAPI
-routes work, the k6 full profile and OpenAPI drift pass, and backup/restore, build-context and
-guard checks are verified. The worker is blocked by a backend DI registration; everything requiring
-a Linux VM/provider/domain is **NOT VERIFIED** (see the end of this file).
+Status: **production candidate**. Nothing has been deployed to a real host: no domain, cloud provider, registry or production approval exists. The local Compose stack builds the real API, worker and landing images from current sources (`docker compose up --build -d` PASS); db/api/worker/web are healthy through Caddy, the worker is connected to the Orleans silo at `api:30000` (`RestartCount=0`), and the k6 full profile, OpenAPI drift, backup/restore drill and deploy/rollback guards pass. Playwright e2e is reported by the frontend/QA slice (30 passed / 4 skipped, live smoke 4/4 on this workstation); the infra slice did not run it. Everything requiring a Linux VM, provider, domain or public TLS is **NOT VERIFIED** (see the end of this file).
 
 ## Layout
 
 | Path | Purpose |
 |---|---|
 | `compose.yaml` | Loopback-only synthetic dev/smoke stack (PostgreSQL, API, worker, landing + Caddy) |
-| `compose.prod.yaml` | Production candidate: immutable images, non-root, internal DB, limits, Caddy TLS |
-| `Caddyfile` | Local HTTP routing |
-| `Caddyfile.prod` | Production HTTPS termination and security headers |
-| `env.prod.example` | Production env template (copy to `.env.prod`, gitignored) |
+| `compose.prod.yaml` | Production candidate: immutable images, non-root, internal DB/silo networks, limits, Caddy TLS |
+| `Caddyfile` | Dev HTTP routing: API/SignalR/OpenAPI proxies, landing + RU/EN 404 pages |
+| `Caddyfile.prod` | Production HTTPS termination; OpenAPI/Swagger intentionally not exposed |
+| `env.prod.example` | Production env template (immutable refs, domain, secrets, AllowedHosts coordination) |
 | `backup/` | pgBackRest template, backup/restore runbook, local drill evidence |
 | `tofu/` | OpenTofu provider adapter skeleton (provider not selected) |
-| `ansible/` | Ubuntu hardening playbook (SSH, ufw, unattended-upgrades, Docker, fail2ban) |
-| `monitoring/` | Health/metrics contract and example alerts |
+| `ansible/` | Ubuntu hardening playbook (SSH CIDR fail-fast assertion, ufw, unattended-upgrades, Docker, fail2ban) |
+| `monitoring/` | Liveness/readiness, Prometheus scrape/alert examples, metrics implementation status |
 | `scripts/ops/` | Deploy, rollback, backup, restore drill, OpenAPI drift, CI image build |
 
 ## Local synthetic smoke
@@ -27,21 +22,22 @@ a Linux VM/provider/domain is **NOT VERIFIED** (see the end of this file).
 ```bash
 cp .env.example .env            # set a local password
 docker compose config
-docker compose up --build -d
+docker compose up --build -d    # builds db/api/worker/landing from current sources
 curl --fail http://127.0.0.1:8080/health
 curl --fail http://127.0.0.1:8080/
-docker compose down             # add -v only for synthetic data
+curl -i http://127.0.0.1:8080/no-such-page    # RU 404 with the built Astro page
+curl -i http://127.0.0.1:8080/en/no-such-page # EN 404 with the built Astro page
+docker compose down             # add -v only for synthetic data (also deletes api-keys → sessions reset)
 ```
 
 Loopback only (`127.0.0.1:8080`), synthetic data, no real users. If `POSTGRES_PASSWORD`
 changes, remove the synthetic volume first with `docker compose down -v`; PostgreSQL ignores
-`POSTGRES_PASSWORD` when the data directory already exists.
+`POSTGRES_PASSWORD` when the data directory exists.
 
-> Integration note: the backend Dockerfile builds the real API image from the repo root and
-> `dotnet build DuoVita.slnx -c Release` passes. db/api/web are healthy through Caddy; the landing
-> image serves the Astro build at `/`. The worker restarts with a backend DI error:
-> `Unable to resolve service for type 'DuoVita.Application.IWorldGateway' while attempting to
-> activate 'DuoVita.Application.WorldService'` (backend-owned); see NOT VERIFIED.
+> Integration note (2026-12-19): `dotnet build DuoVita.slnx -c Release` passes (0 warnings,
+> 0 errors) and `docker compose up --build -d` exits 0. db/api/worker/web are healthy through
+> Caddy; the worker connects to `api:30000` (`RestartCount=0`) and polls the outbox with
+> `FOR UPDATE SKIP LOCKED`. The earlier backend DI/compile blockers are fixed.
 
 ## Production candidate
 
@@ -51,6 +47,8 @@ changes, remove the synthetic volume first with `docker compose down -v`; Postgr
 - Immutable images pushed to a registry: tag or digest, never `latest` or a bare name.
 - DNS for `DUOVITA_DOMAIN` pointing to the host; ports 80/443 reachable.
 - Secrets in `.env.prod` outside Git (`.env.*` is gitignored); no secrets in Compose or CI.
+- `AllowedHosts` must match `DUOVITA_DOMAIN`; the backend owns appsettings, so coordinate it via
+  `infra/env.prod.example`. Never ship `AllowedHosts=*` in production.
 - Caddy state directories owned by uid 10001:
   `install -d -o 10001 -g 10001 -m 0750 /var/lib/duovita/caddy /var/lib/duovita/caddy-config`
 
@@ -83,15 +81,23 @@ the real VPS and tune after load/restore tests.
 ### Network and security
 
 - `db` is only on the internal `backend` network: no host port, no egress.
-- `api` and `worker` join `backend` (DB) and `frontend` (egress/provider calls); `caddy` is only
-  on `frontend`.
+- `api` and `worker` additionally join the internal `silo` network for Orleans traffic; `caddy`
+  is only on `frontend`, and `api` keeps `frontend` solely for :8080.
+- **Residual silo exposure:** Docker networks cannot filter ports. Caddy shares `frontend` with
+  `api`, so the silo port (30000) remains reachable from the Caddy container; full segmentation
+  requires Orleans connection filtering/token auth (follow-up, not claimed here).
 - All containers drop all capabilities except Caddy's `NET_BIND_SERVICE`; `no-new-privileges`,
   read-only root filesystems with tmpfs, non-root users, JSON logs with rotation.
 - Caddy terminates TLS with HTTP/3, HSTS and security headers; admin API is localhost-only.
+- Health checks distinguish liveness from readiness: `/health` and `/api/health/live` are
+  liveness (process up), `/api/health/ready` checks database + Orleans. Compose healthchecks,
+  `deploy.sh` and `rollback.sh` gate on `/api/health/ready`; the worker healthcheck is process
+  liveness via `/proc/*/cmdline` (compatible with `init: true`).
 - The API image must expose `/health` on port 8080; the Compose healthcheck uses bash `/dev/tcp`
   because the .NET base image has no curl/wget.
-- API and worker root filesystems are read-only. The backend must persist DataProtection keys
-  (database or an approved secret volume) and use `/tmp` only for ephemeral files.
+- API and worker root filesystems are read-only. The API persists its DataProtection key ring in
+  the `api-keys` named volume at `/keys` (see "API data-protection keys"); `/tmp` is tmpfs for
+  ephemeral files only. The worker does not use DataProtection.
 - `db` runs as uid 70 (the `postgres:17-alpine` user). Adjust the uid if a different image is pinned.
 - The repo-root build context needs a root `.dockerignore` (`.git`, `node_modules`, `bin/obj`)
   once the backend Dockerfile builds from the root; otherwise image builds are slow and may copy
@@ -108,6 +114,43 @@ The script takes a fresh encrypted logical backup (requires `BACKUP_PASSPHRASE`)
 services and health-checks. A destructive schema migration requires restoring the matching backup
 instead of an image-only rollback.
 
+### API data-protection keys (session cookies)
+
+The API's synthetic cookie authentication (`src/DuoVita.Api/Auth/CookieAuthenticationSetup.cs`) is
+protected with ASP.NET Core DataProtection. By default the key ring lives under `HOME`
+(`~/.aspnet/DataProtection-Keys`); with a read-only root and a tmpfs `/home/app` it died with the
+container, so after `docker compose restart api` every existing cookie session returned 401
+(reproduced 2026-12-19 20:01 MSK). Both Compose files now set `DataProtection__KeyDirectory=/keys`
+(config `DataProtection:KeyDirectory`, application name `DuoVita`) and mount the named volume
+`api-keys` at `/keys` (`duovita-dev_api-keys` / `duovita_api-keys`). Only the API consumes
+DataProtection: `src/DuoVita.Worker` and `src/DuoVita.Infrastructure` contain no DataProtection or
+authentication usage, so the worker gets no key volume.
+
+- **Not part of pgBackRest.** pgBackRest backs up PostgreSQL only. Losing the key ring is no data
+  loss: existing cookies can no longer be decrypted, every client gets 401 and must log in again.
+- **Must survive deploy/rollback.** `deploy.sh` (`compose up -d --wait`) and `rollback.sh`
+  (`compose up -d --force-recreate`) recreate containers, not volumes, so the same `api-keys` volume
+  is reused. Never run `docker compose down -v` or `docker volume rm` in production.
+  (`scripts/ops/openapi-drift.sh` runs `down -v` only against the synthetic dev stack it started.)
+- **Ownership.** Docker copies the image's `/keys` ownership (`src/DuoVita.Api/Dockerfile`:
+  `mkdir -p /keys && chown $APP_UID:$APP_UID /keys`, 1654 in .NET 10) into the new named volume;
+  verified locally: `/keys` is `1654:1654` and the key file is written by `app`. If `API_UID`/`API_GID`
+  differ from the image's `APP_UID`, the API cannot persist keys — keep them equal, or use a bind
+  mount instead: `install -d -o <API_UID> -g <API_GID> -m 0700 /var/lib/duovita/api-keys` and mount
+  it at `/keys` (bind mounts get no image-provided ownership). Bind-mount variant: NOT VERIFIED.
+- **Backup.** Key files are secrets (they decrypt/forge session cookies). Back them up only to the
+  same encrypted, access-controlled location as other secrets, e.g.
+  `docker run --rm -v duovita_api-keys:/keys:ro -v "$PWD":/backup alpine tar -C /keys -czf /backup/api-keys.tgz .`
+  A backup avoids forced re-login after a host rebuild; it is not required for data recovery.
+  Restore: stop `api`, create the volume, extract with `API_UID:API_GID` as owner, start `api`.
+  Backup/restore of the keys: NOT VERIFIED.
+- **Single host only.** Sharing one key ring between several API hosts is not implemented (no shared
+  repository or key encryption); NOT VERIFIED. Compose runs one API container.
+
+Runtime proof (synthetic dev, 2026-12-19 20:14 MSK): `POST /api/auth/login` 204 → `/api/auth/me` 200
+→ `docker compose restart api` → `/api/auth/me` with the same cookie jar 200; the same
+`key-*.xml` stayed in `/keys`. See Evidence.
+
 ## Backup and restore
 
 See `infra/backup/README.md`. Production uses pgBackRest with WAL archiving to an independent,
@@ -120,61 +163,98 @@ The pgBackRest/offsite restore itself is not verified yet.
 The provider is not selected. `infra/tofu` defines the adapter interface and a placeholder; no
 provider block, credentials or resources are fabricated. After a legal/region/provider decision,
 implement `infra/tofu/providers/<provider>.tf` and apply only with human approval. Provision the
-host with `infra/ansible/playbook.yml` (SSH, ufw, unattended-upgrades, Docker, fail2ban).
+host with `infra/ansible/playbook.yml` (SSH, ufw, unattended-upgrades, Docker, fail2ban). The
+playbook fails fast when `duovita_allowed_ssh_cidrs` is empty; there is no allow-SSH-from-anywhere
+fallback.
 
 ## CI
 
-`.github/workflows/ci.yml` runs: agent catalog, .NET build/test, web typecheck/test/build,
-Playwright (chromium, firefox), OpenAPI drift, Docker build + Trivy image scan, Compose smoke,
-k6 smoke, CodeQL (.NET and web), Trivy filesystem scan and dependency review. Actions are pinned
-to major release tags; SHA pinning is a follow-up for the release gate. No secrets are used.
-Jobs that use `docker compose up --build` now build and start db/api/web; the worker job stays
-red until the backend registers `IWorldGateway` for the worker host.
+`.github/workflows/ci.yml` runs: agent catalog (`scripts/check-agents.py`), .NET build + test
+(with Docker for Testcontainers), web install/typecheck/test/build, Playwright e2e (chromium,
+firefox), OpenAPI drift (regenerate + normalized diff against `contracts/openapi.json`), Docker
+build (no push) + Trivy image scan, Compose smoke, k6 smoke, and security jobs: Trivy filesystem
+scan, Trivy secrets/misconfig gating HIGH,CRITICAL (`exit-code: 1`) and dependency review. Every
+`actions/checkout` uses `persist-credentials: false`; `aquasecurity/trivy-action` is pinned to
+commit `ed142fd0673e97e23eac54620cfb913e5ce36c25` (v0.36.0); the API image gets an SPDX SBOM
+artifact. No secrets are used.
+
+**CodeQL was removed:** GitHub Advanced Security/code scanning is unavailable for this
+repository, so CodeQL cannot run; this is an explicit risk acceptance, not a silent removal.
+Trivy (image + filesystem + secrets/misconfig + dependency review) remains the vulnerability
+gate. Non-Trivy actions use major tags; full SHA pinning and SLSA provenance are follow-ups.
+
+Playwright e2e on this workstation is reported by the frontend/QA slice as 30 passed / 4 skipped
+plus a 4/4 live smoke; the infra slice did not execute it. GitHub Actions itself was not run.
 
 ## Metrics and alerts
 
-See `infra/monitoring/README.md`: `/health`, optional `/metrics`, external uptime monitoring,
-log rotation, alert thresholds. No self-hosted observability stack on the small VPS.
+See `infra/monitoring/README.md`: `/health` is liveness, `/api/health/ready` is readiness
+(database + Orleans), and a remote Prometheus scrape config plus alert examples are provided.
+The backend `/metrics` or OTLP exporter is **NOT VERIFIED** in this slice (owner: backend); no
+self-hosted observability stack runs on the small VPS.
 
 ## NOT VERIFIED / blockers
 
 - No Linux VM, cloud provider, DNS, domain, ACME account or production secrets exist.
-- Worker runtime is **BLOCKED**: `DuoVita.Worker` exits 139 in a restart loop with
-  `Unable to resolve service for type 'DuoVita.Application.IWorldGateway' while attempting to
-  activate 'DuoVita.Application.WorldService'`. Backend slice owns the worker DI registration.
-- db/api/web are healthy with the real images; the full stack is not all-healthy until the worker
-  is fixed. Playwright e2e remains NOT VERIFIED (frontend slice concurrent).
-- `compose.prod.yaml` `up` was not executed locally: the worker/migrations images and domain
-  are not available yet; only `docker compose config` and deploy guard scripts were validated.
+- `compose.prod.yaml` `up` was not executed against a host: only `docker compose config`
+  (dev/prod) and the deploy/rollback guard scripts were validated, on the synthetic local stack.
+- Public TLS issuance and HTTP/3 were not tested with a real domain.
 - pgBackRest/WAL offsite backup and restore were not executed against a real provider.
 - The Ansible playbook was not executed against a host (YAML parsed; Ansible not installed).
 - OpenTofu provider is not selected; no plan/apply was run (OpenTofu not installed).
-- Playwright e2e was not run: the frontend slice is concurrent and the worker is blocked.
+- iOS and Android builds/device runs are not verified in this slice (mobile slices own execution).
+- Playwright e2e was not run by the infra slice (frontend/QA reports 30 passed / 4 skipped and a
+  4/4 live smoke on this workstation).
 - GitHub Actions was not executed; the workflow is validated locally for YAML/structure only.
-- Caddy TLS issuance and HTTP/3 were not tested with a real domain.
+- Backend `/metrics` or OTLP exporter is not implemented/verified (owner: backend).
+- `src/**/Dockerfiles` use mutable .NET base tags (`sdk:10.0`, `aspnet:10.0`); digest pinning is
+  backend-owned. `apps/landing/Dockerfile` is digest-pinned.
+- NuGet lock-file gap: no `packages.lock.json`, no `RestorePackagesWithLockFile`/`RestoreLockedMode`
+  (backend owner).
+- Non-Trivy actions use major tags; residual risk accepted.
+- The production landing vhost (deployed separately) must apply the same error routing:
+  `handle_errors { @en path /en/*; rewrite @en /en/404.html; rewrite * /404.html; file_server }`.
+- Silo port exposure remains possible from Caddy through the shared frontend network (Docker
+  networks cannot filter ports); Orleans connection filtering/token auth is a follow-up.
 - Backup age/metrics alerting is documented but not deployed.
+- DataProtection key backup/restore, the bind-mount variant and multi-host key sharing are NOT
+  VERIFIED (see "API data-protection keys").
 
 ## Evidence (local, 2026-12-19)
 
 | Command | Result |
 |---|---|
-| `docker compose config` | PASS |
-| `docker compose -f compose.prod.yaml --env-file infra/env.prod.example config` | PASS (template values; resource limits, non-root users, no DB port) |
-| `docker compose build api` (real API) | PASS: image built (`duovita-dev-api`, 382 MB) |
+| `docker compose config` (dev, `api-keys` volume + `DataProtection__KeyDirectory=/keys` added, 20:10 MSK) | PASS, exit 0; `config --volumes` → `pgdata`, `api-keys` |
+| `docker compose -f compose.prod.yaml --env-file infra/env.prod.example config` (same change) | PASS, exit 0 (`-q` and full); `config --volumes` → `pgdata`, `api-keys` |
+| `caddy validate` dev + prod via `caddy:2.10.2-alpine` (synthetic `DUOVITA_DOMAIN`) | PASS: `Valid configuration`, exit 0 (pre-existing `caddy fmt` warning only) |
+| `docker compose build api` (current sources incl. backend DataProtection change) | PASS, exit 0; `/keys` created and chowned 1654:1654 |
+| `docker compose build web` | PASS: landing image with digest-pinned bases and RU/EN 404 routing |
+| Trivy gate on `duovita-landing:ci` (base `caddy:2.11.9-alpine@sha256:003a9780...`, `apk upgrade --no-cache`, Caddy v2.11.9 rebuilt with pinned `caddy:2.11.9-builder-alpine@sha256:9b3b78b3...` / Go 1.27.5 and pinned `--replace` x/net v0.64.0 + klauspost/compress v1.20.2) | Exit 0: 76 (HIGH 72, CRITICAL 4) → 0; Alpine packages 0, gobinary 0; image 83 MB → 173 MB |
 | `dotnet build DuoVita.slnx -c Release` | PASS: 0 warnings, 0 errors |
-| `docker compose up --build -d` (real db/api/worker/web) | PASS for db/api/web (healthy); worker restart loop (backend DI `IWorldGateway`) |
+| `docker compose up --build -d` (db/api/worker/web) | PASS, exit 0: all four services healthy from current sources |
+| `docker compose up -d --wait api` (recreate with `duovita-dev_api-keys`) | PASS: `duovita-dev_api-keys` created, api healthy; log `Data Protection keys are persisted to /keys for application DuoVita` |
+| `/keys` in api container | `drwxr-xr-x app app` (1654:1654) with `key-*.xml` owned by `app` |
+| login → `restart api` → `/api/auth/me` (same cookie jar) | PASS: 204 → 200 → restart (healthy ~9 s) → 200; same `key-*.xml` kept; no-cookie control 401 |
+| `docker compose ps` | db/api/worker/web all `Up (healthy)` |
+| `docker compose logs worker` + restart count | PASS: `Connected to endpoint S172.18.0.2:30000:0`, `RestartCount=0`; outbox polling (`FOR UPDATE SKIP LOCKED`) with no errors after the API recreate |
+| `/health`, `/api/health`, `/api/health/live`, `/api/health/ready` | 200 each |
+| `/` and `/en/` | 200 each |
+| `curl -i /no-such-page` | HTTP 404, 4093 bytes, RU page, "Страница не найдена" + adults-only notice present |
+| `curl -i /en/no-such-page` | HTTP 404, 3448 bytes, EN page, "Adults only" present |
 | Landing image build + `/` | PASS: Astro HTML contains `Только для совершеннолетних`; `/api/health` 200; `/health` 200 |
 | Dev OpenAPI routes | PASS: `/swagger/v1/swagger.json` 200, `/openapi/v1.json` 200 (prod keeps them internal) |
 | Caddy `/api/*` prefix preservation (path-echo stub) | PASS: `/api/catalog` → `/api/catalog`, `/api/auth/login` → `/api/auth/login` |
-| `docker compose ps` + `docker compose logs worker` | FAIL: worker `Restarting (139)`, `IWorldGateway` DI error; db/api/web healthy |
 | `.dockerignore` context check | PASS: root props + `src/**` present; `.git`, `node_modules`, `bin/obj`, `dist` excluded |
 | `bash scripts/ops/restore-drill.sh` | PASS: `rows=3 total_cents=425`, `RESTORE DRILL PASS` |
-| k6 full profile against real API through Caddy | PASS: 2308 checks/0 failed, `http_req_failed=0`, p(95) 13.03 ms, p(99) 18.28 ms, 1889 iterations, exit 0 |
-| `OPENAPI_EXPORT_COMMAND="docker compose exec -T web wget -qO- http://api:8080/openapi/v1.json" bash scripts/ops/openapi-drift.sh` | PASS: `OpenAPI drift check: PASS` |
-| `python3 scripts/check-agents.py` | PASS (20 profiles, static) |
-| `caddy validate` (dev and prod Caddyfile) | PASS (`Valid configuration`) |
-| Production Compose assertions (JSON config) | PASS: internal DB network, no DB ports, non-root users, read-only API, no-new-privileges |
-| YAML/JSON parse (ci.yml, compose files, dependabot, Ansible, alerts) | PASS |
+| k6 full profile against real API through Caddy | PASS: 1871 iterations, 0 failed, `http_req_failed=0`, p(95) 14.53 ms, checks 100%, exit 0 |
+| `OPENAPI_EXPORT_COMMAND="docker compose exec -T web wget -qO- http://api:8080/openapi/v1.json" bash scripts/ops/openapi-drift.sh` | PASS: `OpenAPI drift check: PASS`, exit 0 |
+| `python scripts/check-agents.py` | PASS: `Validated 20 agent profiles (static only)` |
+| Production Compose assertions (JSON config) | PASS: internal `backend`/`silo` networks, no DB ports, non-root users, read-only API, no-new-privileges, `/api/health/ready` healthcheck, worker `/proc` healthcheck |
+| YAML/JSON parse (ci.yml, `compose.yaml`, `compose.prod.yaml`, dependabot, Ansible, alerts) | PASS (PyYAML + JSON parsers) |
 | `deploy.sh` without `APPROVAL=yes` | PASS: refused |
 | `deploy.sh` with `API_IMAGE=...:latest` | PASS: rejected floating tag |
-| `bash -n scripts/ops/*.sh` | PASS |
+| `deploy.sh` with `APPROVAL=yes` (synthetic dev stack) | PASS: `DEPLOY PASS`, api/worker healthy |
+| `rollback.sh` without `APPROVAL=yes` | PASS: refused |
+| `rollback.sh` with `APPROVAL=yes` + `ROLLBACK_SERVICES="api worker web"` (synthetic) | PASS: `ROLLBACK PASS`, api/worker healthy |
+| `bash -n scripts/ops/*.sh` (6 scripts, none modified in this slice) | PASS, exit 0 each |
+| `git diff --check` (infra files) | PASS, exit 0 |

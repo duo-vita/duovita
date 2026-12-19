@@ -87,6 +87,9 @@ public sealed class OutboxEventEntity
 
     public DateTimeOffset? PublishedAtUtc { get; set; }
 
+    /// <summary>When a failed delivery was last attempted; OccurredAtUtc keeps the original ordering.</summary>
+    public DateTimeOffset? LastAttemptUtc { get; set; }
+
     public int Attempts { get; set; }
 
     public string? LastError { get; set; }
@@ -99,6 +102,12 @@ public sealed class IdempotencyEntity
     public string Operation { get; set; } = string.Empty;
 
     public string Key { get; set; } = string.Empty;
+
+    /// <summary>Participant whose request recorded this key; null only for rows written before actor scoping.</summary>
+    public string? Actor { get; set; }
+
+    /// <summary>Canonical hash of the request (item, quantity, note, actor or purchase id, actor); see IdempotencyFingerprint.</summary>
+    public string? RequestFingerprint { get; set; }
 
     public string ResponseJson { get; set; } = string.Empty;
 

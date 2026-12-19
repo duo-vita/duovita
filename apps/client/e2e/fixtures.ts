@@ -11,7 +11,8 @@ export async function installMockApi(page: Page, api: MockApi = new MockApi()): 
   // Playwright contexts have a real cookie jar: the synthetic session cookie must be the
   // only source of identity, otherwise two contexts in one test would share a session.
   api.cookieFallbackEnabled = false;
-  await page.route('**/api/**', async (route: Route) => {    const request = route.request();
+  await page.route('**/api/**', async (route: Route) => {
+    const request = route.request();
     let body: unknown;
     try {
       body = request.postDataJSON();
@@ -54,9 +55,16 @@ export async function openFirstWorld(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { name: 'Общий бюджет' })).toBeVisible();
 }
 
-/** Saves a deterministic screenshot for evidence. */
-export async function saveScreenshot(page: Page, name: string): Promise<void> {
-  const directory = join(process.cwd(), 'e2e', 'screenshots');
+/**
+ * Saves a deterministic screenshot for evidence into `e2e-artifacts/screenshots`, which is
+ * git-ignored (`apps/client/.gitignore`) and is NOT Playwright's output directory: Playwright
+ * wipes `test-results` at the start of every run, so evidence kept there would not survive the
+ * next run. E2E runs therefore never dirty the worktree with generated PNGs.
+ */
+export async function saveScreenshot(page: Page, name: string): Promise<string> {
+  const directory = join(process.cwd(), 'e2e-artifacts', 'screenshots');
   mkdirSync(directory, { recursive: true });
-  await page.screenshot({ path: join(directory, `${name}.png`), fullPage: true });
+  const file = join(directory, `${name}.png`);
+  await page.screenshot({ path: file, fullPage: true });
+  return file;
 }

@@ -48,7 +48,7 @@ describe('WorldRoomPage', () => {
 
 	const flowers = screen.getByText('Цветы').closest('li');
 	expect(flowers).not.toBeNull();
-	const proposeButton = within(flowers as HTMLElement).getByRole('button', { name: 'Предложить' });
+	const proposeButton = within(flowers as HTMLElement).getByRole('button', { name: 'Предложить: Цветы' });
 	await user.click(proposeButton);
 
 	const dialog = screen.getByRole('dialog');
@@ -67,7 +67,7 @@ describe('WorldRoomPage', () => {
 	expect(await screen.findByText(/2 шт\./)).toBeInTheDocument();
 	// A proposal never debits.
 	expect(screen.getByText(/1\s000\sDV/)).toBeInTheDocument();
-	expect(screen.queryByRole('button', { name: 'Подтвердить покупку' })).toBeNull();
+	expect(screen.queryByRole('button', { name: /^Подтвердить покупку/ })).toBeNull();
 	expect(screen.getByText('Предложение отправлено партнёру')).toBeInTheDocument();
 
 	// The partner confirms outside this session.
@@ -81,7 +81,7 @@ describe('WorldRoomPage', () => {
 
 	expect(await screen.findByText(/760\sDV/)).toBeInTheDocument();
 	expect(screen.getByText('Подтверждено')).toBeInTheDocument();
-	expect(screen.getByText(/Подтвердил\(а\) bob/)).toBeInTheDocument();
+	expect(screen.getByText(/Подтвердил\(а\) Боб/)).toBeInTheDocument();
 
 	// A retry with the same idempotency key must not debit twice.
 	const budgetAfterRetry = mock.state.world.budget;
@@ -94,11 +94,15 @@ describe('WorldRoomPage', () => {
 	expect(mock.state.world.budget).toBe(budgetAfterRetry);
   });
 
-  it('shows the localized 403 state for the outsider', async () => {
+  it('shows the localized 403 state with a page heading for the outsider', async () => {
 	mock.loginAs('mallory');
 	await renderRoom();
-	expect(await screen.findByText('Нет доступа к этому миру')).toBeInTheDocument();
+	expect(
+	  await screen.findByRole('heading', { level: 1, name: 'Нет доступа к этому миру (403)' })
+	).toBeInTheDocument();
 	expect(screen.getByText('Участие в мире разрешено только двум его участникам.')).toBeInTheDocument();
+	expect(screen.getByRole('button', { name: 'На главную' })).toBeInTheDocument();
+	expect(screen.queryByRole('table')).toBeNull();
   });
 
   it('renders the inventory empty state when the world has no items', async () => {

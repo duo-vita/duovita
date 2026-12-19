@@ -32,15 +32,8 @@ public static class ApiEndpoints
             CancellationToken cancellationToken) =>
         {
             var user = await users.RequireAsync(request.UserName, cancellationToken);
-            var claims = new List<Claim>
-            {
-                new(ClaimTypes.Name, user.UserName),
-                new(ClaimTypes.NameIdentifier, user.UserName),
-            };
-            claims.AddRange(user.Roles.Select(role => new Claim(ClaimTypes.Role, role)));
-
-            var identity = new ClaimsIdentity(claims, "Cookies");
-            await httpContext.SignInAsync(new ClaimsPrincipal(identity));
+            // Same principal shape on every request: OnValidatePrincipal rebuilds it from the directory.
+            await httpContext.SignInAsync(CookieAuthenticationSetup.BuildPrincipal(user));
             return Results.NoContent();
         })
         .AllowAnonymous()
@@ -75,7 +68,9 @@ public static class ApiEndpoints
                 IsAuthenticated: true,
                 SessionContextFactory.Roles(httpContext.User)));
         })
-        .AllowAnonymous()
+        // The contract lets /api/auth/me inherit the global cookieAuth requirement; the explicit 401 above
+        // stays as defence in depth for any caller that reaches the handler without a session.
+        .RequireAuthorization()
         .WithTags("auth")
         .Produces<SessionInfo>(StatusCodes.Status200OK)
         .Produces<ProblemDetails>(StatusCodes.Status401Unauthorized);
