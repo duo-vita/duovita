@@ -21,22 +21,18 @@ if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
 fi
 
 for file in "${dockerfiles[@]}"; do
-  # .NET Dockerfiles use the repo root because Directory.Build.props and
-  # Directory.Packages.props live there; app Dockerfiles keep their own context.
+  # .NET and app Dockerfiles use the repo root because Directory.Build.props/Directory.Packages.props
+  # and the pnpm workspace root live there.
   case "$file" in
-    ./src/*) context="." ;;
+    ./src/*|./apps/*) context="." ;;
     *) context="$(dirname "$file")" ;;
   esac
-  case "$context" in
-    ./src/DuoVita.Api) tag="duovita-api:ci" ;;
-    ./src/DuoVita.Worker) tag="duovita-worker:ci" ;;
-    .) case "$file" in
-         ./src/DuoVita.Api/Dockerfile) tag="duovita-api:ci" ;;
-         ./src/DuoVita.Worker/Dockerfile) tag="duovita-worker:ci" ;;
-         *) tag="duovita-$(printf '%s' "$file" | sed 's#[./]#-#g'):ci" ;;
-       esac
-       ;;
-    *) tag="duovita-$(printf '%s' "$context" | sed 's#[./]#-#g'):ci" ;;
+  case "$file" in
+    ./src/DuoVita.Api/Dockerfile) tag="duovita-api:ci" ;;
+    ./src/DuoVita.Worker/Dockerfile) tag="duovita-worker:ci" ;;
+    ./src/DuoVita.Migrations/Dockerfile) tag="duovita-migrations:ci" ;;
+    ./apps/landing/Dockerfile) tag="duovita-landing:ci" ;;
+    *) tag="duovita-$(printf '%s' "$file" | tr '[:upper:]' '[:lower:]' | sed 's#[./]#-#g'):ci" ;;
   esac
   echo "==> Building $tag from $file (context $context)"
   docker buildx build --load "${cache_args[@]}" --tag "$tag" --file "$file" "$context"
