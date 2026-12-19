@@ -27,8 +27,14 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Validate agent profiles
         run: python3 scripts/check-agents.py
+      - name: Delivery helper unit tests and MCP catalog validation
+        run: |
+          python3 -m unittest discover -s scripts/tests -p 'test_delivery.py'
+          python3 -m json.tool .mcp.json > /dev/null
 
   dotnet:
     name: .NET build and tests
@@ -36,6 +42,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
@@ -62,6 +70,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@v4
         with:
           version: ${{ env.PNPM_VERSION }}
@@ -95,6 +105,8 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@v4
         with:
           version: ${{ env.PNPM_VERSION }}
@@ -117,6 +129,11 @@ jobs:
           BASE_URL: http://127.0.0.1:8080
           PLAYWRIGHT_BASE_URL: http://127.0.0.1:8080
         run: pnpm e2e
+      - name: Live smoke against the synthetic stack (no route mocks)
+        env:
+          LIVE_SMOKE: "1"
+          VITE_API_PROXY_TARGET: http://127.0.0.1:8080
+        run: pnpm --filter @duovita/client exec playwright test e2e/live-api-smoke.spec.ts
       - name: Upload Playwright report
         if: always()
         uses: actions/upload-artifact@v4
@@ -148,6 +165,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Regenerate and diff OpenAPI
         run: bash scripts/ops/openapi-drift.sh
       - name: Upload OpenAPI diff artifacts
@@ -170,14 +189,16 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: docker/setup-buildx-action@v3
       - name: Build every Dockerfile (no push)
         run: bash scripts/ops/ci-docker-build.sh
       - name: Trivy image scan (API)
-        uses: aquasecurity/trivy-action@v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: duovita-api:ci
-          severity: CRITICAL
+          severity: HIGH,CRITICAL
           ignore-unfixed: true
           limit-severities-for-sarif: true
           exit-code: "1"
@@ -206,10 +227,10 @@ jobs:
           retention-days: 14
       - name: Trivy image scan (Worker, when present)
         if: hashFiles('src/DuoVita.Worker/Dockerfile') != ''
-        uses: aquasecurity/trivy-action@v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: duovita-worker:ci
-          severity: CRITICAL
+          severity: HIGH,CRITICAL
           ignore-unfixed: true
           limit-severities-for-sarif: true
           exit-code: "1"
@@ -221,6 +242,41 @@ jobs:
         with:
           name: trivy-worker-sarif
           path: trivy-worker.sarif
+          retention-days: 14
+      - name: Trivy image scan (Landing/Caddy)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: duovita-landing:ci
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          limit-severities-for-sarif: true
+          exit-code: "1"
+          format: sarif
+          output: trivy-landing.sarif
+      - name: Upload Landing image SARIF
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-landing-sarif
+          path: trivy-landing.sarif
+          retention-days: 14
+      - name: Trivy image scan (Migrations)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: duovita-migrations:ci
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          limit-severities-for-sarif: true
+          exit-code: "1"
+          format: sarif
+          output: trivy-migrations.sarif
+      - name: Upload Migrations image SARIF
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-migrations-sarif
+          path: trivy-migrations.sarif
+          retention-days: 14
 
   compose-smoke:
     name: Compose smoke
@@ -228,6 +284,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Validate Compose
         run: docker compose config
       - name: Up --build
@@ -257,6 +315,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Start synthetic stack
         run: docker compose up --build -d
       - name: Wait for API health
@@ -293,8 +353,10 @@ jobs:
       pull-requests: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Trivy filesystem scan (gate on CRITICAL vulnerabilities)
-        uses: aquasecurity/trivy-action@v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: fs
           scan-ref: .
@@ -303,15 +365,15 @@ jobs:
           ignore-unfixed: true
           exit-code: "1"
           format: table
-      - name: Trivy secrets and misconfigurations (report only)
-        uses: aquasecurity/trivy-action@v0.36.0
+      - name: Trivy secrets and misconfigurations (gate on HIGH,CRITICAL)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: fs
           scan-ref: .
           scanners: secret,misconfig
           severity: HIGH,CRITICAL
           ignore-unfixed: true
-          exit-code: "0"
+          exit-code: "1"
           format: table
       - name: Dependency review
         if: github.event_name == 'pull_request'
