@@ -1,0 +1,111 @@
+{
+  "repository": "duo-vita/duovita",
+  "owner": "duo-vita",
+  "projectTitle": "DuoVita Delivery",
+  "stageField": "Delivery Stage",
+  "priorityField": "Delivery Priority",
+  "stages": [
+    [
+      "ideas",
+      "Ideas",
+      "94a3b8"
+    ],
+    [
+      "specification",
+      "Specification",
+      "a78bfa"
+    ],
+    [
+      "ready",
+      "Ready",
+      "60a5fa"
+    ],
+    [
+      "in-development",
+      "In Development",
+      "d4a72c"
+    ],
+    [
+      "engineering-acceptance",
+      "Engineering Acceptance",
+      "e0a060"
+    ],
+    [
+      "product-acceptance",
+      "Product Acceptance",
+      "2b9cbb"
+    ],
+    [
+      "ready-for-release",
+      "Ready for Release",
+      "60a585"
+    ],
+    [
+      "done",
+      "Done",
+      "16a34a"
+    ]
+  ],
+  "priorities": [
+    "P0",
+    "P1",
+    "P2",
+    "P3"
+  ],
+  "types": [
+    "feature",
+    "bug",
+    "engineering",
+    "improvement",
+    "research"
+  ],
+  "areas": [
+    "platform",
+    "backend",
+    "orleans",
+    "database",
+    "frontend",
+    "landing",
+    "mobile",
+    "game-content",
+    "ai",
+    "safety",
+    "infrastructure",
+    "analytics",
+    "localization"
+  ],
+  "transitions": {
+    "ideas": [
+      "specification"
+    ],
+    "specification": [
+      "ideas",
+      "ready"
+    ],
+    "ready": [
+      "specification",
+      "in-development"
+    ],
+    "in-development": [
+      "specification",
+      "engineering-acceptance"
+    ],
+    "engineering-acceptance": [
+      "in-development",
+      "product-acceptance"
+    ],
+    "product-acceptance": [
+      "in-development",
+      "specification",
+      "ready-for-release"
+    ],
+    "ready-for-release": [
+      "in-development",
+      "product-acceptance",
+      "done"
+    ],
+    "done": [
+      "specification"
+    ]
+  }
+}
