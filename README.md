@@ -20,3 +20,6 @@
 - [Подготовка платформы](specs/001-platform-foundation/spec.md)
 - [Deployment](infra/README.md)
 - [Агенты](docs/engineering/agents.md)
+
+## Передача задач между ChatGPT/Codex и Copilot
+[Регламент и однократная настройка GitHub Delivery](docs/engineering/delivery.md). GitHub CLI + MCP, Issues, Projects, Spec Kit, промпты `take-task`, `take-next-task`, `resume-task`, `fix-defects`, `prepare-release`, `product-acceptance`. После объединения PR настрой доску и метки скриптом `uv run --no-project --python 3.12 python scripts/delivery.py setup`. Запуск разработки остаётся ручным.

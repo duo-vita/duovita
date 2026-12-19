@@ -33,3 +33,6 @@ Use deterministic build/test/lint/schema checks first; reuse results for unchang
 
 ## Output
 Report actual dispatches (agent, scope, wave, result), integrated revision, changed files, spec/task IDs, commands and results, reviews, acceptance verdict, blockers and next action. Use PR record, not duplicate requirements docs. Never fabricate results or mark incomplete work complete. Stop for destructive operations, secrets, shared/production data, unapproved release or material business decisions.
+
+## GitHub handoff
+Read docs/engineering/delivery.md. Use gh issue view or GitHub MCP to fetch issue and comments; confirm stage:ready, approved spec and no competing claim before implementation (resume assigned in-development work if authorized). Record branch/claim and stage changes using scripts/delivery.py. Do not launch work automatically from GitHub events. Publish independent engineering acceptance report against exact candidate; only then move to stage:product-acceptance. Product Manager/Codex owns subsequent approval. See docs/engineering/acceptance-report.md.
