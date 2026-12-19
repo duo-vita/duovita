@@ -1,0 +1,24 @@
+{
+  "name": "duovita-frontend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "DuoVita frontend workspace: React client, React admin, Astro landing and shared packages.",
+  "packageManager": "pnpm@10.34.10",
+  "engines": {
+    "node": "26.13.0",
+    "pnpm": "10.34.10"
+  },
+  "scripts": {
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "lint": "pnpm -r lint",
+    "e2e": "pnpm --filter @duovita/client e2e",
+    "e2e:install": "pnpm --filter @duovita/client e2e:install",
+    "dev": "pnpm --filter @duovita/client dev",
+    "dev:admin": "pnpm --filter @duovita/admin dev",
+    "dev:landing": "pnpm --filter @duovita/landing dev",
+    "generate:api": "pnpm --filter @duovita/api-client generate",
+    "cap:sync": "pnpm --filter @duovita/client cap:sync"
+  }
+}

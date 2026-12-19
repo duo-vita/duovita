@@ -1,0 +1,66 @@
+---
+import Base from '../../layouts/Base.astro';
+import Hero from '../../components/Hero.astro';
+import ValueCard from '../../components/ValueCard.astro';
+import en from '../../i18n/en.mjs';
+
+const t = en;
+---
+
+<Base lang="en">
+  <Hero t={t} />
+
+  <section id="how" class="mx-auto max-w-5xl px-4 py-12 sm:px-6">
+	<h2 class="text-2xl font-bold tracking-tight text-(--color-ink)">{t.values.title}</h2>
+	<p class="mt-2 max-w-2xl text-sm text-(--color-ink-muted)">{t.values.subtitle}</p>
+	<div class="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+	  {t.values.items.map((item, index) => <ValueCard title={item.title} body={item.body} index={index + 1} />)}
+	</div>
+  </section>
+
+  <section class="border-y border-(--color-line) bg-(--color-surface)">
+	<div class="mx-auto max-w-5xl px-4 py-12 sm:px-6">
+	  <h2 class="text-2xl font-bold tracking-tight text-(--color-ink)">{t.week.title}</h2>
+	  <p class="mt-2 max-w-2xl text-sm text-(--color-ink-muted)">{t.week.subtitle}</p>
+	  <ol class="mt-6 grid gap-4 md:grid-cols-3">
+		{
+		  t.week.steps.map((step, index) => (
+			<li class="rounded-(--radius-lg) border border-(--color-line) bg-(--color-surface-muted) p-5">
+			  <span class="text-xs font-semibold text-(--color-brand-strong)">{String(index + 1).padStart(2, '0')}</span>
+			  <h3 class="mt-2 text-base font-semibold text-(--color-ink)">{step.title}</h3>
+			  <p class="mt-2 text-sm leading-relaxed text-(--color-ink-muted)">{step.body}</p>
+			</li>
+		  ))
+		}
+	  </ol>
+	</div>
+  </section>
+
+  <section id="safety" class="mx-auto max-w-5xl px-4 py-12 sm:px-6">
+	<h2 class="text-2xl font-bold tracking-tight text-(--color-ink)">{t.safety.title}</h2>
+	<p class="mt-2 max-w-2xl text-sm text-(--color-ink-muted)">{t.safety.subtitle}</p>
+	<ul class="mt-6 grid gap-4 sm:grid-cols-2">
+	  {
+		t.safety.items.map((item) => (
+		  <li class="rounded-(--radius-lg) border border-(--color-line) bg-(--color-surface) p-5">
+			<h3 class="text-base font-semibold text-(--color-ink)">{item.title}</h3>
+			<p class="mt-2 text-sm leading-relaxed text-(--color-ink-muted)">{item.body}</p>
+		  </li>
+		))
+	  }
+	</ul>
+	<p class="mt-5 max-w-2xl rounded-(--radius-md) bg-(--color-accent-soft) p-4 text-sm text-(--color-ink)">
+	  {t.safety.closing}
+	</p>
+  </section>
+
+  <section id="about" class="mx-auto max-w-5xl px-4 py-12 sm:px-6">
+	<h2 class="text-2xl font-bold tracking-tight text-(--color-ink)">{t.audience.title}</h2>
+	<p class="mt-2 max-w-2xl text-sm leading-relaxed text-(--color-ink-muted)">{t.audience.body}</p>
+
+	<h2 class="mt-10 text-2xl font-bold tracking-tight text-(--color-ink)">{t.limits.title}</h2>
+	<ul class="mt-4 max-w-2xl space-y-2 text-sm text-(--color-ink-muted)">
+	  {t.limits.items.map((item) => <li class="rounded-(--radius-md) bg-(--color-surface-muted) px-4 py-3">{item}</li>)}
+	</ul>
+  </section>
+</Base>

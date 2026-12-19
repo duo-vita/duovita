@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.VisualStudio.JavaScript.Sdk">
+  <!-- DuoVita Astro landing. Solution Explorer wrapper only; the build itself is `pnpm`. -->
+  <PropertyGroup>
+	<StartupCommand>pnpm run dev</StartupCommand>
+	<TestCommand>pnpm run test</TestCommand>
+	<ProductionBuildCommand>pnpm run build</ProductionBuildCommand>
+	<PublishAssetsDirectory>$(MSBuildProjectDirectory)\dist</PublishAssetsDirectory>
+	<ShouldRunBuildScript>false</ShouldRunBuildScript>
+	<ShouldRunNpmInstall>false</ShouldRunNpmInstall>
+  </PropertyGroup>
+  <ItemGroup>
+	<Content Include="src\**\*.*" />
+	<Content Include="public\**\*.*" />
+	<Content Include="scripts\**\*.*" />
+	<Content Include="*.json;*.mjs;*.ts;*.md" />
+	<None Remove="node_modules\**;dist\**;.astro\**" />
+  </ItemGroup>
+</Project>

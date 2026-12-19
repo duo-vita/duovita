@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="DuoVita">
+  <rect width="64" height="64" rx="14" fill="#8a5a44"/>
+  <path d="M32 48c-2-5-7-8-11-12-4-4-5-10-1-13 3-3 8-2 12 2 4-4 9-5 12-2 4 3 3 9-1 13-4 4-9 7-11 12Z" fill="#faf7f2"/>
+  <circle cx="24" cy="24" r="2.2" fill="#8a5a44"/>
+  <circle cx="40" cy="24" r="2.2" fill="#8a5a44"/>
+</svg>

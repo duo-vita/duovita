@@ -1,0 +1,20 @@
+---
+interface Props {
+  title: string;
+  body: string;
+  index: number;
+}
+
+const { title, body, index } = Astro.props;
+---
+
+<article class="rounded-(--radius-lg) border border-(--color-line) bg-(--color-surface) p-5">
+  <span
+	aria-hidden="true"
+	class="inline-flex size-8 items-center justify-center rounded-full bg-(--color-brand-soft) text-sm font-bold text-(--color-brand-strong)"
+  >
+	{index}
+  </span>
+  <h3 class="mt-3 text-base font-semibold text-(--color-ink)">{title}</h3>
+  <p class="mt-2 text-sm leading-relaxed text-(--color-ink-muted)">{body}</p>
+</article>

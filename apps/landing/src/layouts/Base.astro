@@ -1,0 +1,39 @@
+---
+import '../styles/global.css';
+import Footer from '../components/Footer.astro';
+import Header from '../components/Header.astro';
+import en from '../i18n/en.mjs';
+import ru from '../i18n/ru.mjs';
+
+interface Props {
+  lang: 'ru' | 'en';
+}
+
+const { lang } = Astro.props;
+const t = lang === 'ru' ? ru : en;
+---
+
+<!doctype html>
+<html lang={lang}>
+  <head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1" />
+	<title>{t.metaTitle}</title>
+	<meta name="description" content={t.metaDescription} />
+	<meta name="theme-color" content="#8a5a44" />
+	<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+	<link rel="alternate" hreflang="ru" href="/" />
+	<link rel="alternate" hreflang="en" href="/en/" />
+	<meta property="og:title" content={t.metaTitle} />
+	<meta property="og:description" content={t.metaDescription} />
+	<meta property="og:type" content="website" />
+  </head>
+  <body>
+	<a class="skip-link" href="#main">{t.skipToContent}</a>
+	<Header lang={lang} t={t} />
+	<main id="main">
+	  <slot />
+	</main>
+	<Footer t={t} />
+  </body>
+</html>

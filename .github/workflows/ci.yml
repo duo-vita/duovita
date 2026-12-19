@@ -1,27 +1,349 @@
-name: Bootstrap CI
+name: CI
+
 on:
   push:
+    branches: [main, "feature/**"]
   pull_request:
+  workflow_dispatch:
+
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DOTNET_VERSION: "10.0.x"
+  NODE_VERSION: "26"
+  PNPM_VERSION: "10.34.10"
+  # Synthetic CI-only value; never a real credential.
+  POSTGRES_PASSWORD: ci-only-synthetic-not-a-secret
+
 jobs:
   agent-catalog:
+    name: Agent catalog
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - run: python3 scripts/check-agents.py
-  smoke:
+      - name: Validate agent profiles
+        run: python3 scripts/check-agents.py
+
+  dotnet:
+    name: .NET build and tests
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '10.0.x'
-      - run: dotnet build DuoVita.slnx -c Release
-      - run: |
-          export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
-          docker compose up --build -d
-          curl --retry 20 --retry-delay 2 --retry-all-errors --fail http://localhost:8080/api/health
-          curl --fail http://localhost:8080/
-      - if: always()
-        run: docker compose down -v
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Restore
+        run: dotnet restore DuoVita.slnx
+      - name: Build
+        run: dotnet build DuoVita.slnx -c Release --no-restore
+      - name: Test (Testcontainers uses the runner Docker daemon)
+        run: >-
+          dotnet test DuoVita.slnx -c Release --no-build
+          --logger "trx;LogFileName=dotnet.trx"
+          --results-directory ./test-results/dotnet
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dotnet-test-results
+          path: test-results/dotnet/
+          retention-days: 14
+
+  web:
+    name: Web typecheck, tests and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Typecheck
+        run: pnpm -r typecheck
+      - name: Unit tests
+        run: pnpm -r test
+      - name: Build
+        run: pnpm -r build
+      - name: Upload web build and test output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-artifacts
+          path: |
+            apps/*/dist
+            apps/*/coverage
+            packages/*/dist
+            test-results
+          retention-days: 14
+
+  e2e:
+    name: Playwright e2e (chromium, firefox)
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Start synthetic stack
+        run: docker compose up --build -d
+      - name: Wait for API health
+        run: >-
+          curl --retry 30 --retry-delay 2 --retry-all-errors --fail
+          http://127.0.0.1:8080/health
+      - name: Install Playwright browsers
+        run: pnpm -r exec playwright install --with-deps chromium firefox
+      - name: Run e2e
+        env:
+          BASE_URL: http://127.0.0.1:8080
+          PLAYWRIGHT_BASE_URL: http://127.0.0.1:8080
+        run: pnpm -r e2e
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            playwright-report
+            test-results
+            apps/*/playwright-report
+            apps/*/test-results
+          retention-days: 14
+      - name: Save compose logs
+        if: always()
+        run: docker compose logs --no-color > compose-e2e.log
+      - name: Upload compose logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compose-e2e-logs
+          path: compose-e2e.log
+          retention-days: 14
+      - name: Tear down
+        if: always()
+        run: docker compose down -v --remove-orphans
+
+  openapi-drift:
+    name: OpenAPI drift
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Regenerate and diff OpenAPI
+        run: bash scripts/ops/openapi-drift.sh
+      - name: Upload OpenAPI diff artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: openapi-drift
+          path: |
+            build/openapi/generated.json
+            build/openapi/contract.normalized.json
+            build/openapi/generated.normalized.json
+            build/openapi/drift.diff
+          retention-days: 14
+
+  docker-build:
+    name: Docker image build and image scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build every Dockerfile (no push)
+        run: bash scripts/ops/ci-docker-build.sh
+      - name: Trivy image scan (API)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: duovita-api:ci
+          severity: CRITICAL
+          exit-code: "1"
+          format: sarif
+          output: trivy-api.sarif
+      - name: Upload API image SARIF
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: trivy-api.sarif
+      - name: Trivy image scan (Worker, when present)
+        if: hashFiles('src/DuoVita.Worker/Dockerfile') != ''
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: duovita-worker:ci
+          severity: CRITICAL
+          exit-code: "1"
+          format: sarif
+          output: trivy-worker.sarif
+      - name: Upload Worker image SARIF
+        if: always() && hashFiles('src/DuoVita.Worker/Dockerfile') != ''
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: trivy-worker.sarif
+
+  compose-smoke:
+    name: Compose smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Compose
+        run: docker compose config
+      - name: Up --build
+        run: docker compose up --build -d
+      - name: Health and landing
+        run: |
+          curl --retry 30 --retry-delay 2 --retry-all-errors --fail http://127.0.0.1:8080/health
+          curl --fail http://127.0.0.1:8080/
+          docker compose ps
+      - name: Save logs
+        if: always()
+        run: docker compose logs --no-color > compose-smoke.log
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compose-smoke-logs
+          path: compose-smoke.log
+          retention-days: 14
+      - name: Down -v
+        if: always()
+        run: docker compose down -v --remove-orphans
+
+  k6-smoke:
+    name: k6 smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start synthetic stack
+        run: docker compose up --build -d
+      - name: Wait for API health
+        run: >-
+          curl --retry 30 --retry-delay 2 --retry-all-errors --fail
+          http://127.0.0.1:8080/health
+      - name: Run k6
+        run: |
+          mkdir -p test-results/k6
+          docker run --rm --network host \
+            -v "$PWD/tests/load/k6:/scripts:ro" \
+            -v "$PWD/test-results/k6:/results" \
+            -e BASE_URL=http://127.0.0.1:8080 \
+            -e SMOKE_PROFILE=full \
+            grafana/k6:1.0.0 run --summary-export=/results/k6-summary.json /scripts/smoke.js
+      - name: Upload k6 summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: k6-smoke-summary
+          path: test-results/k6/
+          retention-days: 14
+      - name: Tear down
+        if: always()
+        run: docker compose down -v --remove-orphans
+
+  codeql-dotnet:
+    name: CodeQL (.NET)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - uses: github/codeql-action/init@v3
+        with:
+          languages: csharp
+          build-mode: none
+      - uses: github/codeql-action/analyze@v3
+        with:
+          category: "/language:csharp"
+
+  codeql-web:
+    name: CodeQL (web)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: github/codeql-action/init@v3
+        with:
+          languages: javascript-typescript
+          build-mode: none
+      - uses: github/codeql-action/analyze@v3
+        with:
+          category: "/language:javascript-typescript"
+
+  trivy:
+    name: Trivy filesystem and dependency review
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Trivy filesystem scan (gate on CRITICAL vulnerabilities)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln
+          severity: CRITICAL
+          exit-code: "1"
+          format: table
+      - name: Trivy secrets and misconfigurations (report only)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: secret,misconfig
+          severity: HIGH,CRITICAL
+          exit-code: "0"
+          format: table
+      - name: Dependency review
+        if: github.event_name == 'pull_request'
+        uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: high
+
+  ci-summary:
+    name: CI summary
+    if: always()
+    needs: [agent-catalog, dotnet, web, e2e, openapi-drift, docker-build, compose-smoke, k6-smoke, codeql-dotnet, codeql-web, trivy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail unless every required job succeeded
+        run: |
+          echo '${{ toJSON(needs) }}' | jq -e 'to_entries | all(.value.result == "success")' > /dev/null

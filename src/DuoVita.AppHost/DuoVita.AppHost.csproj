@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+	<IsAspireHost>true</IsAspireHost>
+	<OutputType>Exe</OutputType>
+	<RootNamespace>DuoVita.AppHost</RootNamespace>
+	<AssemblyName>DuoVita.AppHost</AssemblyName>
+	<UserSecretsId>duovita-apphost-foundation</UserSecretsId>
+  </PropertyGroup>
+  <ItemGroup>
+	<PackageReference Include="Aspire.Hosting.AppHost" />
+	<PackageReference Include="Aspire.Hosting.Dotnet" />
+	<PackageReference Include="Aspire.Hosting.PostgreSQL" />
+  </ItemGroup>
+  <ItemGroup>
+	<ProjectReference Include="..\DuoVita.Api\DuoVita.Api.csproj" />
+	<ProjectReference Include="..\DuoVita.Worker\DuoVita.Worker.csproj" />
+  </ItemGroup>
+</Project>

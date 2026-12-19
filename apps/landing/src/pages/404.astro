@@ -1,0 +1,19 @@
+---
+import Base from '../layouts/Base.astro';
+import ru from '../i18n/ru.mjs';
+
+const t = ru;
+---
+
+<Base lang="ru">
+  <section class="mx-auto max-w-xl px-4 py-20 text-center sm:px-6">
+	<h1 class="text-3xl font-bold tracking-tight text-(--color-ink)">{t.notFound.title}</h1>
+	<p class="mt-3 text-sm text-(--color-ink-muted)">{t.notFound.body}</p>
+	<a
+	  href="/"
+	  class="mt-6 inline-flex h-12 items-center justify-center rounded-(--radius-md) bg-(--color-brand) px-6 text-sm font-semibold text-white hover:bg-(--color-brand-strong) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-accent)"
+	>
+	  {t.notFound.home}
+	</a>
+  </section>
+</Base>

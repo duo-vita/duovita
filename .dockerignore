@@ -1,0 +1,12 @@
+# Root Docker build context (repo root) for the multi-project .NET and app images.
+# Keep minimal; do not exclude root MSBuild files or src/**.
+.git
+.vs
+**/node_modules
+**/bin
+**/obj
+apps/**/dist
+test-results
+playwright-report
+build
+.env*

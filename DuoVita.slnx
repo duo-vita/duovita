@@ -1,3 +1,21 @@
 <Solution>
+  <Folder Name="/src/">
+    <Project Path="src/DuoVita.AppHost/DuoVita.AppHost.csproj" />
+    <Project Path="src/DuoVita.Application/DuoVita.Application.csproj" />
+    <Project Path="src/DuoVita.Contracts/DuoVita.Contracts.csproj" />
+    <Project Path="src/DuoVita.Domain/DuoVita.Domain.csproj" />
+    <Project Path="src/DuoVita.GrainInterfaces/DuoVita.GrainInterfaces.csproj" />
+    <Project Path="src/DuoVita.Grains/DuoVita.Grains.csproj" />
+    <Project Path="src/DuoVita.Infrastructure/DuoVita.Infrastructure.csproj" />
+    <Project Path="src/DuoVita.Migrations/DuoVita.Migrations.csproj" />
+    <Project Path="src/DuoVita.ServiceDefaults/DuoVita.ServiceDefaults.csproj" />
+    <Project Path="src/DuoVita.Worker/DuoVita.Worker.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/DuoVita.Api.IntegrationTests/DuoVita.Api.IntegrationTests.csproj" />
+    <Project Path="tests/DuoVita.Architecture.Tests/DuoVita.Architecture.Tests.csproj" />
+    <Project Path="tests/DuoVita.Domain.Tests/DuoVita.Domain.Tests.csproj" />
+    <Project Path="tests/DuoVita.Grains.Tests/DuoVita.Grains.Tests.csproj" />
+  </Folder>
   <Project Path="src/DuoVita.Api/DuoVita.Api.csproj" />
 </Solution>

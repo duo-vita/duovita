@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+	<OutputType>Exe</OutputType>
+    <RootNamespace>DuoVita.Migrations</RootNamespace>
+	<AssemblyName>DuoVita.Migrations</AssemblyName>
+	<Description>EF Core migrations and idempotent startup runner for the DuoVita schema.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+	<ProjectReference Include="..\DuoVita.Infrastructure\DuoVita.Infrastructure.csproj" />
+	<PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.Extensions.Logging" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Console" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" />
+	<PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+  </ItemGroup>
+  <ItemGroup>
+	<EmbeddedResource Include="Sql\*.sql" />
+  </ItemGroup>
+</Project>

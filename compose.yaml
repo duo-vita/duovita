@@ -1,11 +1,14 @@
-# Synthetic smoke scaffold only; no public deployment.
+# Local synthetic smoke stack only. Loopback-only, synthetic data, no public deployment.
+# Production candidate: compose.prod.yaml (see infra/README.md). Never use this file for real data.
+name: duovita-dev
+
 services:
   db:
-    image: postgres:17-alpine
+    image: postgres:17.12-alpine
     environment:
       POSTGRES_DB: duovita
       POSTGRES_USER: duovita
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set local password in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (copy .env.example)}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -13,22 +16,93 @@ services:
       interval: 5s
       timeout: 3s
       retries: 12
+    networks:
+      - backend
+
   api:
-    build: ./src/DuoVita.Api
+    build:
+      # Multi-project .NET build: Directory.Build.props/Directory.Packages.props live at the repo root.
+      context: .
+      dockerfile: src/DuoVita.Api/Dockerfile
+    environment:
+      ASPNETCORE_HTTP_PORTS: "8080"
+      ConnectionStrings__Dating: Host=db;Database=duovita;Username=duovita;Password=${POSTGRES_PASSWORD}
     depends_on:
       db:
         condition: service_healthy
+    healthcheck:
+      # The .NET base image has no curl/wget; bash /dev/tcp is available in the Debian image.
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080 && printf \"GET /health HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q \"HTTP/1.[01] 200\" <&3'"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+    networks:
+      - backend
+      - frontend
+
+  worker:
+    build:
+      # Multi-project .NET build: root Directory.Build.props/Directory.Packages.props are required.
+      context: .
+      dockerfile: src/DuoVita.Worker/Dockerfile
     environment:
-      ASPNETCORE_HTTP_PORTS: 8080
+      ASPNETCORE_ENVIRONMENT: Development
+      DOTNET_ENVIRONMENT: Development
       ConnectionStrings__Dating: Host=db;Database=duovita;Username=duovita;Password=${POSTGRES_PASSWORD}
+    depends_on:
+      db:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+    # The worker is a non-HTTP host; this is a process-liveness check, not a readiness probe.
+    healthcheck:
+      test: ["CMD-SHELL", "test -r /proc/1/cmdline && tr '\\0' ' ' < /proc/1/cmdline | grep -q 'DuoVita.Worker.dll'"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    networks:
+      # backend reaches the DB; frontend provides egress for provider calls.
+      - backend
+      - frontend
+
   web:
-    image: caddy:2-alpine
+    build:
+      # Multi-stage image: pnpm workspace build of apps/landing, then Caddy serves dist.
+      context: .
+      dockerfile: apps/landing/Dockerfile
     ports:
       - "127.0.0.1:8080:80"
-    volumes:
-      - ./infra/Caddyfile:/etc/caddy/Caddyfile:ro
-      - ./apps/landing:/srv:ro
     depends_on:
-      - api
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+    user: "10001:10001"
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /data:size=16m,noexec,nosuid
+      - /config:size=16m,noexec,nosuid
+      - /tmp:size=16m,noexec,nosuid
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/health >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    networks:
+      - frontend
+
+networks:
+  backend:
+    internal: true
+  frontend:
+
 volumes:
   pgdata:

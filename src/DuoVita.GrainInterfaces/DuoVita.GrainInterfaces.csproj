@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+	<RootNamespace>DuoVita.GrainInterfaces</RootNamespace>
+	<AssemblyName>DuoVita.GrainInterfaces</AssemblyName>
+	<Description>Orleans grain contracts and serializable grain DTOs.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+	<PackageReference Include="Microsoft.Orleans.Sdk" />
+  </ItemGroup>
+</Project>

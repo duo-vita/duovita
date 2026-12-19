@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+	<RootNamespace>DuoVita.Contracts</RootNamespace>
+	<AssemblyName>DuoVita.Contracts</AssemblyName>
+	<Description>Approved synthetic API contracts (see contracts/openapi.json).</Description>
+  </PropertyGroup>
+</Project>

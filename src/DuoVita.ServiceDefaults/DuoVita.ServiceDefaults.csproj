@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+	<RootNamespace>DuoVita.ServiceDefaults</RootNamespace>
+	<AssemblyName>DuoVita.ServiceDefaults</AssemblyName>
+	<IsAspireSharedProject>true</IsAspireSharedProject>
+	<Description>Aspire service defaults: OpenTelemetry, health checks, resilience and service discovery.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+	<FrameworkReference Include="Microsoft.AspNetCore.App" />
+	<PackageReference Include="Microsoft.Extensions.Http.Resilience" />
+	<PackageReference Include="Microsoft.Extensions.ServiceDiscovery" />
+	<PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
+	<PackageReference Include="OpenTelemetry.Extensions.Hosting" />
+	<PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />
+	<PackageReference Include="OpenTelemetry.Instrumentation.Http" />
+	<PackageReference Include="OpenTelemetry.Instrumentation.Runtime" />
+  </ItemGroup>
+</Project>

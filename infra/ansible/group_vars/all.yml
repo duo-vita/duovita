@@ -1,0 +1,9 @@
+duovita_deploy_user: duovita
+duovita_ssh_port: 22
+# Empty means SSH is open to the internet until approved CIDRs are configured (review finding).
+duovita_allowed_ssh_cidrs: []
+duovita_ufw_allowed_tcp:
+  - "80"
+  - "443"
+duovita_fail2ban: true
+duovita_timezone: UTC

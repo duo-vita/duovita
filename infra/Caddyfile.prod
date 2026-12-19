@@ -1,0 +1,39 @@
+# Production candidate TLS termination. Domain and ACME email are injected from env.
+# Caddy stores certificates in /data and config in /config (host bind mounts owned by uid 10001).
+{
+  admin 127.0.0.1:2019
+  # ACME email is optional. To set it, add: email {$ACME_EMAIL}
+  # and set ACME_EMAIL in the production env file.
+}
+
+{$DUOVITA_DOMAIN} {
+  encode zstd gzip
+
+  header {
+	Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	X-Content-Type-Options "nosniff"
+	X-Frame-Options "DENY"
+	Referrer-Policy "strict-origin-when-cross-origin"
+	Permissions-Policy "camera=(), microphone=(), geolocation=()"
+	-Server
+  }
+
+  # OpenAPI/Swagger are intentionally NOT exposed here; production keeps them internal.
+  handle /health {
+	reverse_proxy api:8080
+  }
+
+  # /api/* must keep its prefix: the API contract defines /api/... routes.
+  handle /api/* {
+	reverse_proxy api:8080
+  }
+
+  handle /hubs/* {
+	reverse_proxy api:8080
+  }
+
+  # Landing is deployed separately; the API host only serves the API.
+  handle {
+	respond "Not found" 404
+  }
+}

@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+	<IsPackable>false</IsPackable>
+	<IsTestProject>true</IsTestProject>
+	<RootNamespace>DuoVita.Api.IntegrationTests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+	<ProjectReference Include="..\..\src\DuoVita.Api\DuoVita.Api.csproj" />
+	<ProjectReference Include="..\..\src\DuoVita.Application\DuoVita.Application.csproj" />
+	<ProjectReference Include="..\..\src\DuoVita.Contracts\DuoVita.Contracts.csproj" />
+	<ProjectReference Include="..\..\src\DuoVita.Infrastructure\DuoVita.Infrastructure.csproj" />
+	<PackageReference Include="Microsoft.NET.Test.Sdk" />
+	<PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+	<PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
+	<PackageReference Include="Testcontainers.PostgreSql" />
+	<PackageReference Include="xunit" />
+	<PackageReference Include="xunit.runner.visualstudio" />
+	<PackageReference Include="xunit.analyzers" />
+	<PackageReference Include="coverlet.collector" />
+  </ItemGroup>
+</Project>

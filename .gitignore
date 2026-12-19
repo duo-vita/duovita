@@ -13,3 +13,8 @@ test-results/
 playwright-report/
 *.tfstate*
 .terraform/
+build/
+coverage/
+.pnpm-store/
+.aspire/
+*.tsbuildinfo

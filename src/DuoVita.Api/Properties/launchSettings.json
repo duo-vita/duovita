@@ -1,0 +1,12 @@
+{
+  "profiles": {
+    "DuoVita.Api": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      },
+      "applicationUrl": "https://localhost:56931;http://localhost:56932"
+    }
+  }
+}

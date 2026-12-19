@@ -1,0 +1,70 @@
+{
+  "app": {
+    "name": "DuoVita Admin",
+    "subtitle": "Read-only console",
+    "demo": "Synthetic demo",
+    "skipToContent": "Skip to content",
+    "languageLabel": "Interface language",
+    "languageNames": {
+      "ru": "Русский",
+      "en": "English"
+    },
+    "loading": "Loading…",
+    "retry": "Retry",
+    "refresh": "Refresh",
+    "backToLogin": "Back to sign-in",
+    "signOut": "Sign out"
+  },
+  "auth": {
+    "title": "Admin console sign-in",
+    "subtitle": "Pick a synthetic account. The admin role grants access to worlds and purchases.",
+    "choose": "Sign in as",
+    "loginButton": "Continue",
+    "loggingIn": "Signing in…",
+    "failed": "Sign-in failed",
+    "roleLabel": "Role: {role}",
+    "roleAdmin": "administrator",
+    "roleParticipant": "participant",
+    "note": "alice is a regular participant: the console shows a 403 state."
+  },
+  "forbidden": {
+    "title": "Access denied (403)",
+    "body": "Viewing worlds and purchases requires the administrator role. Sign in as admin.",
+    "back": "Back to sign-in"
+  },
+  "worlds": {
+    "title": "Worlds and purchases",
+    "subtitle": "Synthetic demo data. The console is read-only.",
+    "emptyTitle": "No worlds yet",
+    "emptyBody": "A synthetic world appears after participants sign in.",
+    "loadError": "Could not load worlds",
+    "budget": "Budget",
+    "version": "Version: {version}",
+    "versionColumn": "Version",
+    "participants": "Participants",
+    "purchases": "Purchases",
+    "noPurchases": "No purchases",
+    "count": "{count, plural, one {# purchase} other {# purchases}}",
+    "item": "{name} — {count, plural, one {# pc} other {# pcs}}",
+    "proposedBy": "Proposed by {name}",
+    "confirmedBy": "Confirmed by {name}",
+    "total": "Total: {amount} DV"
+  },
+  "purchases": {
+    "status": {
+      "proposed": "Proposed",
+      "confirmed": "Confirmed",
+      "cancelled": "Cancelled",
+      "expired": "Expired"
+    }
+  },
+  "errors": {
+    "title": "Something went wrong",
+    "forbidden": "Access denied: this account does not have the administrator role.",
+    "unauthorized": "Sign-in required. The session may have expired.",
+    "notFound": "The object was not found.",
+    "network": "The server is unreachable. Check that the API is running and try again.",
+    "details": "Details: {detail}",
+    "retry": "Try again"
+  }
+}
