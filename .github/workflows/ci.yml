@@ -33,7 +33,7 @@ jobs:
         run: python3 scripts/check-agents.py
       - name: Delivery helper unit tests and MCP catalog validation
         run: |
-          python3 -m unittest discover -s scripts/tests -p 'test_delivery.py'
+          python3 -m unittest discover -s scripts/tests -p 'test_*.py'
           python3 -m json.tool .mcp.json > /dev/null
 
   dotnet:
@@ -300,6 +300,17 @@ jobs:
           name: trivy-caddy-sarif
           path: trivy-caddy.sarif
           retention-days: 14
+      - name: Export immutable image artifacts (tarball + sha256 + image ID)
+        # Reached only when every Trivy scan above passed: a failed scan must not publish images.
+        # FR-005 immutable images = exported tarballs + sha256 + image ID (no registry).
+        run: bash scripts/ops/ci-docker-export.sh
+      - name: Upload immutable image artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: duovita-images-${{ github.sha }}
+          path: build/images/
+          retention-days: 30
+          if-no-files-found: error
 
   compose-smoke:
     name: Compose smoke
@@ -354,7 +365,7 @@ jobs:
             -v "$PWD/test-results/k6:/results" \
             -e BASE_URL=http://127.0.0.1:8080 \
             -e SMOKE_PROFILE=full \
-            grafana/k6:1.0.0 run --summary-export=/results/k6-summary.json /scripts/smoke.js
+            grafana/k6:1.0.0@sha256:f21270290d702cbf0a7d6ba5d7ed100b63bcb233b558b885ed787547b3488279 run --summary-export=/results/k6-summary.json /scripts/smoke.js
       - name: Upload k6 summary
         if: always()
         uses: actions/upload-artifact@v4
@@ -372,7 +383,6 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -402,13 +412,153 @@ jobs:
           exit-code: "1"
           format: table
 
+  native-android:
+    name: Native Android build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Build web packages
+        run: pnpm -r build
+      - name: Sync Capacitor Android project
+        run: pnpm --filter @duovita/client exec cap sync android
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Assemble Debug APK (runner's preinstalled Android SDK; AGP may auto-download missing packages)
+        working-directory: apps/client/android
+        run: ./gradlew assembleDebug --no-daemon
+      - name: Upload Debug APK
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-debug-apk
+          path: apps/client/android/app/build/outputs/apk/debug/
+          retention-days: 14
+
+  native-ios:
+    name: Native iOS build (simulator)
+    # macOS minutes bill at 10x on the GitHub Free plan, so feature-branch pushes skip this job;
+    # it runs on pull_request, workflow_dispatch and pushes to main. ci-summary tolerates 'skipped' for it only.
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Build web packages
+        run: pnpm -r build
+      - name: Sync Capacitor iOS project (Swift Package Manager)
+        run: pnpm --filter @duovita/client exec cap sync ios
+      - name: Build simulator app (no code signing)
+        run: >-
+          xcodebuild -project apps/client/ios/App/App.xcodeproj -scheme App -configuration Debug
+          -sdk iphonesimulator -destination 'generic/platform=iOS Simulator'
+          -derivedDataPath apps/client/ios/build CODE_SIGNING_ALLOWED=NO build
+      - name: Upload xcodebuild logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-build-logs
+          path: apps/client/ios/build/Logs
+          retention-days: 14
+
+  prod-drill:
+    name: Production-profile drill (disposable VM)
+    # AS-12 evidence: deploy the exported immutable candidate images with the documented procedure on a
+    # disposable ubuntu-latest VM (4 vCPU) and verify HTTPS, health, backup restore and resource usage.
+    needs: docker-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download immutable image artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: duovita-images-${{ github.sha }}
+          path: build/images
+      - name: Verify checksums, load only the manifest-listed tarballs and compare image IDs
+        # Only tarballs listed in SHA256SUMS are loaded (never a stray *.tar.gz), and every loaded tag's
+        # image ID must equal the imageId recorded by scripts/ops/ci-docker-export.sh in images.lock.json.
+        # Lock entries without a tarball (the pinned PostgreSQL image, pulled by digest) are not loaded.
+        run: |
+          set -euo pipefail
+          cd build/images
+          sha256sum -c SHA256SUMS
+          test "$(jq '[.images[] | select(.tarball != null)] | length' images.lock.json)" -eq "$(wc -l < SHA256SUMS)"
+          mapfile -t tarballs < <(awk '{print $2}' SHA256SUMS)
+          for tarball in "${tarballs[@]}"; do
+            echo "==> docker load < $tarball"
+            gunzip -c "$tarball" | docker load
+          done
+          mapfile -t entries < <(jq -r '.images[] | select(.tarball != null) | "\(.tag) \(.imageId)"' images.lock.json)
+          for entry in "${entries[@]}"; do
+            read -r tag image_id <<< "$entry"
+            local_id="$(docker image inspect --format '{{.Id}}' "$tag")" || { echo "missing image $tag after docker load" >&2; exit 1; }
+            if [ "$local_id" != "$image_id" ]; then
+              echo "image ID mismatch for $tag: loaded $local_id != images.lock.json $image_id" >&2
+              exit 1
+            fi
+            echo "loaded $tag $local_id (matches images.lock.json)"
+          done
+          for tag in duovita-api:ci duovita-worker:ci duovita-migrations:ci duovita-landing:ci duovita-caddy:ci; do
+            if ! jq -e --arg tag "$tag" '.images[] | select(.tag == $tag)' images.lock.json > /dev/null; then
+              echo "$tag is missing from images.lock.json" >&2
+              exit 1
+            fi
+          done
+          cd ../..
+      - name: Production-profile drill (deploy, HTTPS, health, backup restore, resource usage)
+        # Deploys under project duovita-drill with the production Caddyfile (tls internal only), strict
+        # HTTPS, backup.sh + restore with row-count comparison, k6 full profile, teardown. Synthetic
+        # values only; the APPROVAL=yes inside the drill is not a production approval.
+        run: bash scripts/ops/prod-drill.sh
+      - name: Upload drill evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: prod-drill
+          path: test-results/prod-drill/
+          retention-days: 14
+          if-no-files-found: warn
+
   ci-summary:
     name: CI summary
     if: always()
-    needs: [agent-catalog, dotnet, web, e2e, openapi-drift, docker-build, compose-smoke, k6-smoke, trivy]
+    needs: [agent-catalog, dotnet, web, e2e, openapi-drift, docker-build, compose-smoke, k6-smoke, trivy, native-android, native-ios, prod-drill]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Fail unless every required job succeeded
+      - name: Fail unless every required job succeeded (only native-ios may be skipped)
+        # native-ios is skipped by its own if: on feature-branch pushes; every other job must succeed.
         run: |
-          echo '${{ toJSON(needs) }}' | jq -e 'to_entries | all(.value.result == "success")' > /dev/null
+          echo '${{ toJSON(needs) }}' | jq -e '
+            to_entries
+            | all(if .key == "native-ios" then (.value.result == "success" or .value.result == "skipped")
+                  else .value.result == "success" end)
+          ' > /dev/null

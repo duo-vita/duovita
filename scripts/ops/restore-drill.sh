@@ -37,11 +37,14 @@ done
 
 for c in "$SRC" "$DST"; do
   echo "==> Waiting for $c"
+  # Wait on TCP: during initdb the image's temporary server listens on the unix socket only, so
+  # pg_isready without -h can report "accepting connections" before the real server is up (race
+  # observed 2026-12-20 in the production-profile drill: temp server then "rejecting connections").
   for _ in $(seq 1 60); do
-  if docker exec "$c" pg_isready -U drill -d drill >/dev/null 2>&1; then break; fi
+  if docker exec "$c" pg_isready -h 127.0.0.1 -U drill -d drill >/dev/null 2>&1; then break; fi
   sleep 1
   done
-  docker exec "$c" pg_isready -U drill -d drill
+  docker exec "$c" pg_isready -h 127.0.0.1 -U drill -d drill
 done
 
 echo "==> Creating synthetic data in $SRC"

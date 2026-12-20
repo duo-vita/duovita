@@ -1,0 +1,7 @@
+# Deterministic line endings for files executed or parsed by bash, Gradle and Compose on any
+# platform (a CRLF working copy breaks `set -euo pipefail`, the commit hook and Gradle wrappers).
+*.sh          text eol=lf
+gradlew       text eol=lf
+.githooks/*   text eol=lf
+*.yml         text eol=lf
+*.yaml        text eol=lf

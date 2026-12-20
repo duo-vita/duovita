@@ -26,11 +26,6 @@
       "d4a72c"
     ],
     [
-      "engineering-acceptance",
-      "Engineering Acceptance",
-      "e0a060"
-    ],
-    [
       "product-acceptance",
       "Product Acceptance",
       "2b9cbb"
@@ -88,10 +83,6 @@
     ],
     "in-development": [
       "specification",
-      "engineering-acceptance"
-    ],
-    "engineering-acceptance": [
-      "in-development",
       "product-acceptance"
     ],
     "product-acceptance": [

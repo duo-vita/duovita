@@ -20,3 +20,5 @@ try {
   [IO.File]::WriteAllBytes((Join-Path (Get-Location) $constitution), $saved)
 }
 Write-Host 'Review git diff; verify Spec Kit skills in Copilot/Codex. See T001.'
+
+& (Join-Path $PSScriptRoot 'install-commit-gate.ps1')

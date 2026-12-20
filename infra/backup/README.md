@@ -66,6 +66,18 @@ bash scripts/ops/restore-drill.sh
 
 Expected final line: `RESTORE DRILL PASS: 3 synthetic rows restored and verified (count=3, total=425).`
 
+## Backup + restore inside the production-profile drill (verified 2026-12-20)
+
+`scripts/ops/prod-drill.sh` additionally runs `backup.sh` against the deployed production Compose
+stack (`duovita-drill`, synthetic data, `REQUIRE_OFFSITE=0`: local drill without an offsite copy),
+verifies the artifact checksum, decrypts it with openssl and restores it with `pg_restore` into a
+disposable PostgreSQL container, then compares the row counts of every `public` table between the
+drill database and the restored database (13 tables, 32 rows identical on the recorded run). This
+validates the logical backup/restore path against the real production schema (EF + Orleans
+tables); it still does not exercise pgBackRest/WAL or an offsite repository. Run
+`bash scripts/ops/prod-drill.sh`; evidence lands in `test-results/prod-drill/` (`backup.log`,
+`backup/*.enc.sha256`, `db-counts-*.txt`).
+
 ## Pre-rollback logical backup
 
 `scripts/ops/backup.sh` dumps the running Compose database. For production it requires
@@ -77,3 +89,4 @@ Expected final line: `RESTORE DRILL PASS: 3 synthetic rows restored and verified
 | Date | Command | Result | Notes |
 |---|---|---|---|
 | 2026-12-19 | `bash scripts/ops/restore-drill.sh` | PASS: `rows=3 total_cents=425`, `RESTORE DRILL PASS` | local Docker Desktop, synthetic data only |
+| 2026-12-20 | `bash scripts/ops/prod-drill.sh` (backup + restore of the deployed `duovita-drill` stack) | PASS: encrypted artifact 36 KB, `sha256sum -c` OK, restore identical counts for 13 public tables (32 rows) | local Docker Desktop, synthetic data only, `REQUIRE_OFFSITE=0` (no offsite copy) |

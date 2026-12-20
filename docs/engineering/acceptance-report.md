@@ -3,9 +3,11 @@ Use one report per phase and exact candidate. Not a source of requirements. Refe
 
 - Issue / feature spec path and approved spec revision:
 - Phase: Copilot engineering / PM-Codex product
-- Candidate commit SHA, artifact digest / staging URL (verified):
+- Engineering pre-commit accepted staged tree SHA and base HEAD:
+- Resulting candidate commit SHA (after commit), artifact digest / staging URL (verified):
 - Reviewer role / execution environment:
-- CI run(s) and independent code/security/UI review links (engineering):
+- Local CI-equivalent checks and independent code/security/UI review evidence before commit:
+- Required remote CI run(s) after accepted commit (before product handoff):
 - Test commands / results / synthetic test access:
 - Criteria matrix:
 

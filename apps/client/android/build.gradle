@@ -24,6 +24,17 @@ allprojects {
     }
 }
 
+// Pin Build-Tools 37.0.0 (matching compileSdk 37) for every Android module, including the
+// Capacitor plugin library modules sourced from node_modules; AGP 9.4.1 would otherwise default to
+// 36.0.0 and require a separate SDK download.
+subprojects {
+    afterEvaluate { project ->
+        if (project.plugins.hasPlugin('com.android.application') || project.plugins.hasPlugin('com.android.library')) {
+            project.android.buildToolsVersion = '37.0.0'
+        }
+    }
+}
+
 task clean(type: Delete) {
     delete rootProject.buildDir
 }
