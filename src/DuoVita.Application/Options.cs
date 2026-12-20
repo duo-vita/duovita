@@ -51,7 +51,11 @@ public sealed class AiOptions
     /// <summary>Maximum claim attempts per persisted AI job before it becomes terminally failed.</summary>
     public int MaxJobAttempts { get; set; } = 3;
 
-    /// <summary>How long an in-progress job claim is honored; afterwards another worker may reclaim it.</summary>
+    /// <summary>
+    /// How long an in-progress job claim is honored; afterwards another worker may reclaim it. Must stay
+    /// well above the worst-case job duration (TimeoutSeconds plus provider latency): a job that runs
+    /// longer than its lease is reclaimed and consumes an attempt per reclaim even though it succeeds.
+    /// </summary>
     public int JobLeaseSeconds { get; set; } = 300;
 }
 

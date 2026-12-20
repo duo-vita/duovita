@@ -1,4 +1,5 @@
 using DuoVita.Api.Auth;
+using DuoVita.Api.Hosting;
 using DuoVita.Api.Endpoints;
 using DuoVita.Api.ErrorHandling;
 using DuoVita.Api.OpenApi;
@@ -72,6 +73,7 @@ app.MapHub<DuoVita.Api.Hubs.WorldsHub>("/hubs/worlds").RequireAuthorization();
 
 LogSyntheticAuthenticationState(app);
 app.LogDataProtectionState();
+app.LogAllowedHostsState();
 
 app.Run();
 

@@ -84,6 +84,8 @@ services:
       api:
         condition: service_healthy
     restart: unless-stopped
+    # Same process shape as compose.prod.yaml: docker-init as PID 1 reaps the dotnet child.
+    init: true
     # The worker is a non-HTTP host; this is a process-liveness check, not a readiness probe.
     # It succeeds only when a running dotnet process hosts DuoVita.Worker.dll: the cmdline must
     # contain the assembly AND the process comm must be dotnet. The healthcheck shell (comm=sh)

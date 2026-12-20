@@ -139,6 +139,20 @@ docker run --rm -v //var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/ro
 ```
 
 `scripts/ops/ci-docker-build.sh` builds it as `duovita-caddy:ci` (CI adds a Trivy HIGH,CRITICAL
+
+Gate scope and residuals: the gate tolerates vulnerabilities without a fix (`--ignore-unfixed`;
+at the time of writing one unfixed HIGH in `go-jose`, an ACME dependency, plus MEDIUMs). The
+image deployed to a host is an operator-local build transferred with `docker save`/`docker load`
+under an immutable tag, so it is not byte-bound to the scanned CI image and no registry digest
+exists yet (NOT VERIFIED on a host). Before transferring, scan the exact tag you deploy and record
+its image ID; after loading, compare the IDs and scan again:
+
+```bash
+docker build -f infra/caddy/Dockerfile -t duovita-caddy:0.1.0 .
+docker image inspect --format '{{.Id}}' duovita-caddy:0.1.0 > duovita-caddy-0.1.0.image-id
+# ... docker save / copy / docker load on the host ...
+docker image inspect --format '{{.Id}}' duovita-caddy:0.1.0   # must equal the recorded ID
+```
 gate for that tag). `CADDY_IMAGE` in `infra/env.prod.example` references the hardened image with
 an immutable tag or digest; `deploy.sh` rejects `:latest` and bare names.
 
@@ -163,8 +177,8 @@ cp infra/env.prod.example .env.prod          # fill immutable refs, secrets, dom
 echo 'Auth__AllowSyntheticAuth=true' >> .env.prod
 docker compose -f compose.prod.yaml --env-file .env.prod up -d
 curl -fsS -c /tmp/duovita.cookies -H 'Content-Type: application/json' \
-  -d @synthetic-login.json -X POST http://<host>/api/auth/login   # body per contracts/openapi.json
-curl -fsS -b /tmp/duovita.cookies http://<host>/api/auth/me
+  -d @synthetic-login.json -X POST https://<host>/api/auth/login  # body per contracts/openapi.json
+curl -fsS -b /tmp/duovita.cookies https://<host>/api/auth/me   # Host header must equal DUOVITA_DOMAIN (AllowedHosts)
 docker compose -f compose.prod.yaml --env-file .env.prod down     # remove the opt-in afterwards
 ```
 
@@ -255,16 +269,25 @@ fallback.
 `.github/workflows/ci.yml` runs: agent catalog (`scripts/check-agents.py`), .NET build + test
 (with Docker for Testcontainers), web install/typecheck/test/build, Playwright e2e (chromium,
 firefox), OpenAPI drift (regenerate + normalized diff against `contracts/openapi.json`), Docker
-build (no push) + Trivy image scan, Compose smoke, k6 smoke, and security jobs: Trivy filesystem
-scan, Trivy secrets/misconfig gating HIGH,CRITICAL (`exit-code: 1`) and dependency review. Every
+build (no push) + Trivy image scans, Compose smoke, k6 smoke, and security jobs: Trivy filesystem
+vulnerability scan of the lockfiles gating HIGH,CRITICAL, Trivy secrets/misconfig gating
+HIGH,CRITICAL (`exit-code: 1`). Every
 `actions/checkout` uses `persist-credentials: false`; `aquasecurity/trivy-action` is pinned to
 commit `ed142fd0673e97e23eac54620cfb913e5ce36c25` (v0.36.0); the API image gets an SPDX SBOM
-artifact. No secrets are used.
+artifact. No secrets are used. Image gates (api, worker, landing, hardened Caddy, migrations) scan
+`--scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1`.
 
 **CodeQL was removed:** GitHub Advanced Security/code scanning is unavailable for this
 repository, so CodeQL cannot run; this is an explicit risk acceptance, not a silent removal.
-Trivy (image + filesystem + secrets/misconfig + dependency review) remains the vulnerability
-gate. Non-Trivy actions use major tags; full SHA pinning and SLSA provenance are follow-ups.
+
+**`actions/dependency-review-action` was removed for the same reason** (it requires Advanced
+Security and the Dependency graph): its replacement gate is the Trivy filesystem vulnerability
+scan of `Directory.Packages.props` and `pnpm-lock.yaml` at HIGH,CRITICAL with `ignore-unfixed`.
+Accepted coverage gaps: NuGet *transitive* packages are not resolved by that scan (no
+`packages.lock.json`, no transitive pinning), and vulnerabilities without a fix are not gated.
+Non-Trivy actions use major tags; full SHA pinning and SLSA provenance are follow-ups. These
+acceptances are recorded by the implementing agent and need tech-lead acknowledgement before a
+production release. Trivy (image + filesystem + secrets/misconfig) remains the vulnerability gate.
 
 Playwright e2e on this workstation is reported by the frontend/QA slice as 30 passed / 4 skipped
 plus a 4/4 live smoke; the infra slice did not execute it. GitHub Actions itself was not run.
@@ -273,6 +296,9 @@ plus a 4/4 live smoke; the infra slice did not execute it. GitHub Actions itself
 
 See `infra/monitoring/README.md`: `/health` is liveness, `/api/health/ready` is readiness
 (database + Orleans), and a remote Prometheus scrape config plus alert examples are provided.
+Because the production candidate sets `AllowedHosts=${DUOVITA_DOMAIN}`, any future `/metrics`
+scrape must send that Host (not `127.0.0.1`); the example config tunnels to 127.0.0.1 and is
+NOT VERIFIED until the backend exposes `/metrics`.
 The backend `/metrics` or OTLP exporter is **NOT VERIFIED** in this slice (owner: backend); no
 self-hosted observability stack runs on the small VPS.
 

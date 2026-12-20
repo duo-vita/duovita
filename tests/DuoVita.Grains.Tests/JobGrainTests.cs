@@ -150,4 +150,54 @@ public sealed class JobGrainTests : IClassFixture<OrleansFixture>
         Assert.Equal(JobStatuses.Succeeded, after.Status);
         Assert.Equal(1, after.Attempts);
     }
+
+    [Fact]
+    public async Task CompleteAsync_WhenTheStoreRejectsTheWrite_DoesNotReportSucceeded()
+    {
+        var job = Job("write-failure-" + Guid.NewGuid().ToString("N"));
+        await job.EnqueueAsync("translation", "{}");
+        Assert.Equal(JobClaimResult.Claimed, await job.TryClaimAsync());
+        var versionBefore = await _fixture.ScalarAsync(
+            "SELECT max(Version) FROM OrleansStorage WHERE GrainIdExtensionString = @id",
+            ("id", job.GetPrimaryKeyString()));
+
+        // The durable write must fail: the Orleans storage table disappears for the duration of the call
+        // (unquoted identifiers: the Orleans scripts create the table with PostgreSQL's lowercase folding).
+        await _fixture.ExecuteAsync("ALTER TABLE OrleansStorage RENAME TO OrleansStorageOffline");
+        Exception? failure = null;
+        try
+        {
+            try
+            {
+                await job.CompleteAsync("{\"ok\":true}");
+            }
+            catch (Exception exception)
+            {
+                failure = exception;
+            }
+        }
+        finally
+        {
+            await _fixture.ExecuteAsync("ALTER TABLE OrleansStorageOffline RENAME TO OrleansStorage");
+        }
+
+        Assert.NotNull(failure);
+
+        // Durable state is untouched: the same storage version, still InProgress.
+        Assert.Equal(versionBefore, await _fixture.ScalarAsync(
+            "SELECT max(Version) FROM OrleansStorage WHERE GrainIdExtensionString = @id",
+            ("id", job.GetPrimaryKeyString())));
+        var payload = (string)(await _fixture.ScalarAsync(
+            "SELECT encode(PayloadBinary, 'escape') FROM OrleansStorage WHERE GrainIdExtensionString = @id",
+            ("id", job.GetPrimaryKeyString())))!;
+        Assert.Contains("in-progress", payload, StringComparison.Ordinal);
+        Assert.DoesNotContain("succeeded", payload, StringComparison.Ordinal);
+
+        // The next read never reports a phantom Succeeded: the rolled-back grain is deactivated and
+        // reloads the durable state.
+        var after = await job.GetAsync();
+        Assert.Equal(JobStatuses.InProgress, after.Status);
+        Assert.Null(after.OutputJson);
+        Assert.Equal(1, after.Attempts);
+    }
 }

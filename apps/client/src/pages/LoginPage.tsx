@@ -19,7 +19,7 @@ type Participant = (typeof PARTICIPANTS)[number];
  * (same token as the rest of the app and the admin sign-in).
  */
 const LABEL_FOCUS_RING =
-  'focus-within:ring-2 focus-within:ring-(--color-focus) focus-within:ring-offset-2';
+  'focus-within:ring-2 focus-within:ring-(--color-focus) focus-within:ring-offset-2 focus-within:ring-offset-(--color-canvas)';
 
 function redirectReason(state: unknown): LoginLocationState['reason'] | undefined {
   return (state as LoginLocationState | null)?.reason;

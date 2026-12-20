@@ -62,7 +62,7 @@ public sealed class JobGrain(IOptions<AiOptions> aiOptions) : Grain<JobState>, I
             State.CreatedAtUtc = now;
         }
 
-        await WriteStateAsync();
+        await WriteStateOrRollbackAsync();
         return ToDto();
     }
 
@@ -88,7 +88,7 @@ public sealed class JobGrain(IOptions<AiOptions> aiOptions) : Grain<JobState>, I
                 State.Status = JobStatuses.Failed;
                 State.Error = $"Job exceeded the maximum of {MaxAttempts} attempts.";
                 State.UpdatedAtUtc = now;
-                await WriteStateAsync();
+                await WriteStateOrRollbackAsync();
             }
 
             return JobClaimResult.Exhausted;
@@ -102,7 +102,7 @@ public sealed class JobGrain(IOptions<AiOptions> aiOptions) : Grain<JobState>, I
         State.Status = JobStatuses.InProgress;
         State.Attempts++;
         State.UpdatedAtUtc = now;
-        await WriteStateAsync();
+        await WriteStateOrRollbackAsync();
         return JobClaimResult.Claimed;
     }
 
@@ -112,7 +112,7 @@ public sealed class JobGrain(IOptions<AiOptions> aiOptions) : Grain<JobState>, I
         State.OutputJson = outputJson;
         State.Error = null;
         State.UpdatedAtUtc = DateTimeOffset.UtcNow;
-        await WriteStateAsync();
+        await WriteStateOrRollbackAsync();
         return ToDto();
     }
 
@@ -135,11 +135,34 @@ public sealed class JobGrain(IOptions<AiOptions> aiOptions) : Grain<JobState>, I
             State.Status = JobStatuses.Queued;
         }
 
-        await WriteStateAsync();
+        await WriteStateOrRollbackAsync();
         return ToDto();
     }
 
     public Task<JobDto> GetAsync() => Task.FromResult(ToDto());
+
+    /// <summary>
+    /// Writes state and restores the in-memory fields when the store rejects the write, then deactivates
+    /// the grain so the next call reloads the durable state. A caller that reads the grain after a failed
+    /// completion (for example the worker deciding whether to acknowledge the queue) must never observe a
+    /// transition that is not durable: a phantom Succeeded would let the queue forget a job that is still
+    /// InProgress on disk. The runtime may re-execute a call whose response failed in flight, so the
+    /// in-memory copy is not trusted after a storage failure.
+    /// </summary>
+    private async Task WriteStateOrRollbackAsync()
+    {
+        var snapshot = (State.Status, State.OutputJson, State.Error, State.Attempts, State.UpdatedAtUtc);
+        try
+        {
+            await WriteStateAsync();
+        }
+        catch
+        {
+            (State.Status, State.OutputJson, State.Error, State.Attempts, State.UpdatedAtUtc) = snapshot;
+            DeactivateOnIdle();
+            throw;
+        }
+    }
 
     private JobDto ToDto() => new(
         State.JobId,
