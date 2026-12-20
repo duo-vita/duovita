@@ -1,5 +1,5 @@
 # Build context is the repository root (compose and CI build with `docker build -f src/DuoVita.Worker/Dockerfile .`).
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 WORKDIR /source
 COPY global.json Directory.Build.props Directory.Packages.props ./
 COPY src/ ./src/
