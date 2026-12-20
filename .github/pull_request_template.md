@@ -1,11 +1,11 @@
 ## Spec / task ID
 ## Changes and rationale
 ## Parallel dispatch evidence (agent / wave / scope / result; or reason direct work)
-## Candidate commit / artifact digest
+## Accepted pre-commit staged tree / base HEAD / resulting commit / artifact digest
 ## Acceptance criteria and evidence
 ## Tests actually run (commands/results/CI links)
 ## Code / security / UI review findings
-## Copilot engineering acceptance (Acceptance Engineer)
+## Copilot engineering acceptance (internal development, before commit)
 Verdict: BLOCKED (default until evidence)
 Criterion matrix: PASS / FAIL / PARTIAL / NOT VERIFIED with criticality and evidence.
 ## Product handoff / PM + Codex acceptance (only after engineering acceptance)
