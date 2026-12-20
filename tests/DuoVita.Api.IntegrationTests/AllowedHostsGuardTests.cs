@@ -8,9 +8,7 @@ public sealed class AllowedHostsGuardTests
     [Theory]
     [InlineData(null)]
     [InlineData("")]
-    [InlineData("   ")]
     [InlineData("*")]
-    [InlineData(" * ")]
     [InlineData(";")]
     [InlineData(";;")]
     [InlineData("*;")]
@@ -27,9 +25,12 @@ public sealed class AllowedHostsGuardTests
     [InlineData("duovita.example.com")]
     [InlineData("duovita.example.com:443")]
     [InlineData("duovita.example.com;www.duovita.example.com")]
-    // Commas are not separators for the middleware: this is one literal (non-matching) host, i.e. fail-closed.
+    // The middleware does not trim or treat commas as separators: these are literal entries that match
+    // no real Host header (fail-closed), never "any host".
+    [InlineData(" * ")]
+    [InlineData("   ")]
     [InlineData("duovita.example.com,*")]
-    public void IsUnrestricted_FalseForConcreteHosts(string allowedHosts)
+    public void IsUnrestricted_FalseForLiteralHosts(string allowedHosts)
     {
         Assert.False(AllowedHostsGuard.IsUnrestricted(allowedHosts));
     }

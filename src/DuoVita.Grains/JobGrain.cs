@@ -175,9 +175,9 @@ public sealed class JobGrain(IOptions<AiOptions> aiOptions) : Grain<JobState>, I
             UpdatedAtUtc = State.UpdatedAtUtc,
         };
 
-        transition();
         try
         {
+            transition();
             await WriteStateAsync();
         }
         catch

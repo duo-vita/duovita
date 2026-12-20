@@ -14,13 +14,15 @@ public static class AllowedHostsGuard
     private static readonly string[] AnyHostLiterals = ["*", "[::]", "0.0.0.0"];
 
     /// <summary>
-    /// True when the configured AllowedHosts value lets every non-empty Host header through, following
-    /// the HostFiltering middleware: entries are separated by ";" (commas are not separators), empty
-    /// entries are dropped, and a missing list or any "*", "[::]" or "0.0.0.0" entry allows any host.
+    /// True when the configured AllowedHosts value lets every non-empty Host header through, mirroring
+    /// the HostFiltering middleware: an unset value allows any host; entries are separated by ";" only
+    /// (commas are not separators), empty entries are dropped and nothing is trimmed, and any entry
+    /// that normalizes to "*", "[::]" or "0.0.0.0" allows any host. Every other entry, including
+    /// whitespace-padded or malformed ones, is a literal host that matches nothing.
     /// </summary>
     public static bool IsUnrestricted(string? allowedHosts)
     {
-        if (string.IsNullOrWhiteSpace(allowedHosts))
+        if (string.IsNullOrEmpty(allowedHosts))
         {
             return true;
         }
@@ -57,14 +59,15 @@ public static class AllowedHostsGuard
 
     private static string Normalize(string entry)
     {
-        var trimmed = entry.Trim();
         try
         {
-            return new HostString(trimmed).ToUriComponent();
+            return new HostString(entry).ToUriComponent();
         }
-        catch (InvalidOperationException)
+        catch (ArgumentException)
         {
-            return trimmed;
+            // Malformed entries are literal hosts that match nothing (the middleware rejects the same
+            // value when it builds the pipeline); they are never "any host".
+            return entry;
         }
     }
 }
