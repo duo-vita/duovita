@@ -85,9 +85,14 @@ services:
         condition: service_healthy
     restart: unless-stopped
     # The worker is a non-HTTP host; this is a process-liveness check, not a readiness probe.
-    # It checks every /proc cmdline so it also works with init: true (where PID 1 is docker-init).
+    # It succeeds only when a running dotnet process hosts DuoVita.Worker.dll: the cmdline must
+    # contain the assembly AND the process comm must be dotnet. The healthcheck shell (comm=sh)
+    # and its grep child (comm=grep) never match, so the check cannot pass tautologically; it
+    # also works with init: true (PID 1 is docker-init).
     healthcheck:
-      test: ["CMD-SHELL", "grep -aq 'DuoVita.Worker.dll' /proc/[0-9]*/cmdline"]
+      test:
+        - CMD-SHELL
+        - 'for p in /proc/[0-9]*; do grep -aq DuoVita.Worker.dll "$$p/cmdline" 2>/dev/null && [ "$$(cat "$$p/comm" 2>/dev/null)" = dotnet ] && exit 0; done; exit 1'
       interval: 30s
       timeout: 5s
       retries: 3

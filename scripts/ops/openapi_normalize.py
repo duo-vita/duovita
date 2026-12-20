@@ -1,8 +1,10 @@
 """Normalize an OpenAPI document to its structural contract surface.
 
-Keeps paths and components (schemas, parameters, responses) while dropping descriptions,
-summaries, operationIds, examples, tags, security and deployment info. Used by
-scripts/ops/openapi-drift.sh to compare contracts/openapi.json with the generated document.
+Keeps paths, components (schemas, securitySchemes, parameters, responses), the global
+`security` requirement and per-operation `security` requirements, while dropping
+descriptions, summaries, operationIds, examples, tags, deprecated flags and deployment
+info (info/servers). Used by scripts/ops/openapi-drift.sh to compare contracts/openapi.json
+with the generated document.
 """
 
 from __future__ import annotations
@@ -18,7 +20,6 @@ VOLATILE_KEYS = {
     "externalDocs",
     "example",
     "examples",
-    "security",
     "tags",
     "deprecated",
 }
@@ -43,9 +44,11 @@ def main() -> None:
 
     components = document.get("components", {})
     normalized = {
+        "security": scrub(document.get("security", [])),
         "paths": scrub(document.get("paths", {})),
         "components": {
             "schemas": scrub(components.get("schemas", {})),
+            "securitySchemes": scrub(components.get("securitySchemes", {})),
             "parameters": scrub(components.get("parameters", {})),
             "responses": scrub(components.get("responses", {})),
         },

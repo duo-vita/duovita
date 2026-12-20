@@ -7,10 +7,13 @@ import ru from '../i18n/ru.mjs';
 
 interface Props {
   lang: 'ru' | 'en';
+  /** Page-specific document title (without the site name); defaults to the site title. */
+  title?: string;
 }
 
-const { lang } = Astro.props;
+const { lang, title } = Astro.props;
 const t = lang === 'ru' ? ru : en;
+const pageTitle = title ?? t.metaTitle;
 ---
 
 <!doctype html>
@@ -18,13 +21,13 @@ const t = lang === 'ru' ? ru : en;
   <head>
 	<meta charset="utf-8" />
 	<meta name="viewport" content="width=device-width, initial-scale=1" />
-	<title>{t.metaTitle}</title>
+	<title>{pageTitle}</title>
 	<meta name="description" content={t.metaDescription} />
 	<meta name="theme-color" content="#8a5a44" />
 	<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 	<link rel="alternate" hreflang="ru" href="/" />
 	<link rel="alternate" hreflang="en" href="/en/" />
-	<meta property="og:title" content={t.metaTitle} />
+	<meta property="og:title" content={pageTitle} />
 	<meta property="og:description" content={t.metaDescription} />
 	<meta property="og:type" content="website" />
   </head>

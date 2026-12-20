@@ -1,4 +1,8 @@
+using DuoVita.Application;
 using DuoVita.GrainInterfaces;
+using DuoVita.Worker.Ai;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Orleans;
 using Xunit;
 
@@ -114,5 +118,36 @@ public sealed class JobGrainTests : IClassFixture<OrleansFixture>
         Assert.Equal(JobStatuses.Succeeded, done.Status);
         Assert.Equal(JobStatuses.Succeeded, (await job.GetAsync()).Status);
         Assert.Equal(JobClaimResult.Busy, await job.TryClaimAsync());
+    }
+
+    [Fact]
+    public async Task SucceededUnacknowledgedJob_IsAcknowledgedOnRedelivery()
+    {
+        var jobId = "unacked-" + Guid.NewGuid().ToString("N");
+        var job = Job(jobId);
+        await job.EnqueueAsync("translation", "{\"text\":\"hello\",\"targetLocale\":\"ru\"}");
+        await Queue.EnqueueAsync(jobId);
+
+        // The worker finished the job but crashed before acknowledging the queue entry.
+        Assert.Equal(jobId, await Queue.TryDequeueAsync(TimeSpan.FromSeconds(1)));
+        Assert.Equal(JobClaimResult.Claimed, await job.TryClaimAsync());
+        await job.CompleteAsync("{\"kind\":\"translation\"}");
+        Assert.Equal(1, await Queue.GetLengthAsync());
+
+        await Task.Delay(TimeSpan.FromSeconds(2));
+
+        var worker = new AiJobWorker(
+            _fixture.Cluster.Client,
+            null!,
+            null!,
+            Options.Create(new AiOptions { JobLeaseSeconds = 1 }),
+            NullLogger<AiJobWorker>.Instance);
+
+        Assert.True(await worker.ProcessOneAsync(CancellationToken.None));
+
+        Assert.Equal(0, await Queue.GetLengthAsync());
+        var after = await job.GetAsync();
+        Assert.Equal(JobStatuses.Succeeded, after.Status);
+        Assert.Equal(1, after.Attempts);
     }
 }

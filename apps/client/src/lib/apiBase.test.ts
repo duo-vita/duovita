@@ -8,14 +8,22 @@ describe('API base resolution', () => {
     expect(resolveApiBaseUrl({ native: false, envBaseUrl: 'https://api.example.com/' })).toBe(
       'https://api.example.com'
     );
+    // Web builds keep the dev/preview proxy behaviour: an explicit http base is passed through.
+    expect(resolveApiBaseUrl({ native: false, envBaseUrl: 'http://127.0.0.1:8080/' })).toBe(
+      'http://127.0.0.1:8080'
+    );
     resetApiBaseUrl();
     setApiBaseUrl('');
     expect(toAbsoluteUrl('/api/worlds')).toBe('/api/worlds');
   });
 
-  it('requires an absolute base for native builds', () => {
-    expect(() => resolveApiBaseUrl({ native: true })).toThrow(/absolute http\(s\) URL/);
+  it('requires an absolute https base for native builds', () => {
+    expect(() => resolveApiBaseUrl({ native: true })).toThrow(/absolute https:\/\/ URL/);
     expect(() => resolveApiBaseUrl({ native: true, envBaseUrl: '/api' })).toThrow(/absolute/);
+    // Cleartext is rejected: the Android shell forbids it, so an http base could never work on a device.
+    expect(() => resolveApiBaseUrl({ native: true, envBaseUrl: 'http://api.duovita.example/' })).toThrow(
+      /https:\/\/ URL/
+    );
   });
 
   it('uses the absolute base for native builds', () => {

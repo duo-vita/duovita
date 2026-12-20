@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace DuoVita.Api.Auth;
 
@@ -96,6 +97,15 @@ public static class CookieAuthenticationSetup
 
     private static async Task OnValidatePrincipalAsync(CookieValidatePrincipalContext context)
     {
+        var authOptions = context.HttpContext.RequestServices.GetRequiredService<IOptions<AuthOptions>>().Value;
+        if (!authOptions.AllowSyntheticAuth)
+        {
+            // The operator switched synthetic authentication off: sessions issued before the change are
+            // revoked immediately instead of staying valid until their cookie expires.
+            context.RejectPrincipal();
+            return;
+        }
+
         var userName = context.Principal?.Identity?.Name;
         if (string.IsNullOrWhiteSpace(userName))
         {

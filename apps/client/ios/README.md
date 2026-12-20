@@ -49,5 +49,7 @@ profiles and App Store credentials never belong in this repository.
 
 ## Device checks (NOT VERIFIED)
 
-Secure storage via `@capacitor/preferences`, keyboard/touch controls in the Phaser scene, safe-area
-layout (notch), offline shell launch, and the purchase flow against a staging API.
+UI preferences (locale and theme) persisted through `@capacitor/preferences` (UserDefaults on iOS and
+SharedPreferences on Android — not encrypted; nothing sensitive is stored there, the session is an
+HttpOnly cookie), keyboard/touch controls in the Phaser scene, safe-area layout (notch), offline
+shell launch, and the purchase flow against a staging API.

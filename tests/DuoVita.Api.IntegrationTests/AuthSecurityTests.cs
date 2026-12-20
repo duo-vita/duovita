@@ -86,6 +86,30 @@ public sealed class AuthSecurityTests : IClassFixture<ApiFixture>
     }
 
     [Fact]
+    public void DataProtectionKeyPersistence_FailsFastWhenTheDirectoryIsNotWritable()
+    {
+        // A file where the key directory should be makes the path unusable: startup must fail with an
+        // error naming the directory instead of surfacing a 500 on the first login.
+        var blockingFile = Path.Combine(Path.GetTempPath(), "duovita-data-protection-blocker-" + Guid.NewGuid().ToString("N"));
+        File.WriteAllText(blockingFile, "not a directory");
+        try
+        {
+            var configuration = new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?> { ["DataProtection:KeyDirectory"] = blockingFile })
+                .Build();
+
+            var exception = Assert.Throws<InvalidOperationException>(() =>
+                new ServiceCollection().AddDataProtectionKeyPersistence(configuration));
+
+            Assert.Contains(blockingFile, exception.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(blockingFile);
+        }
+    }
+
+    [Fact]
     public void ForwardedHeaders_HonorProxySchemeOnlyFromLoopbackAndDockerNetworks()
     {
         var options = new ForwardedHeadersOptions();
@@ -170,6 +194,68 @@ public sealed class AuthSecurityTests : IClassFixture<ApiFixture>
             Assert.NotNull(session);
             Assert.Equal("alice", session.UserName);
             Assert.True(session.IsAuthenticated);
+        }
+        finally
+        {
+            if (Directory.Exists(keyDirectory))
+            {
+                Directory.Delete(keyDirectory, recursive: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task DisablingSyntheticAuth_RevokesAlreadyIssuedCookies()
+    {
+        // Both hosts deliberately share the Data Protection key ring, so the only reason the session
+        // stops working is the operator switch, not an undecryptable cookie.
+        var keyDirectory = Path.Combine(Path.GetTempPath(), "duovita-data-protection-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using var enabled = _fixture.CreateIsolatedFactory(builder =>
+            {
+                builder.UseSetting("DataProtection:KeyDirectory", keyDirectory);
+                builder.UseSetting("Orleans:SiloPort", "12221");
+                builder.UseSetting("Orleans:GatewayPort", "31221");
+                builder.UseSetting("Orleans:ClusterId", "duovita-api-tests-revoke-on");
+                builder.UseSetting("Orleans:ServiceId", "duovita-api-tests-revoke-on");
+            });
+            using var disabled = _fixture.CreateIsolatedFactory(builder =>
+            {
+                builder.UseSetting("DataProtection:KeyDirectory", keyDirectory);
+                builder.UseSetting("Auth:AllowSyntheticAuth", "false");
+                builder.UseSetting("Orleans:SiloPort", "12222");
+                builder.UseSetting("Orleans:GatewayPort", "31222");
+                builder.UseSetting("Orleans:ClusterId", "duovita-api-tests-revoke-off");
+                builder.UseSetting("Orleans:ServiceId", "duovita-api-tests-revoke-off");
+            });
+
+            using var issuer = enabled.CreateClient(new WebApplicationFactoryClientOptions
+            {
+                AllowAutoRedirect = false,
+                HandleCookies = false,
+            });
+            var login = await LoginAsync(issuer, "alice");
+            Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
+            var cookie = SetCookie(login).Split(';')[0];
+
+            // Sanity check: the same cookie is still accepted while the flag is on.
+            using var stillEnabled = enabled.CreateClient(new WebApplicationFactoryClientOptions
+            {
+                AllowAutoRedirect = false,
+                HandleCookies = false,
+            });
+            stillEnabled.DefaultRequestHeaders.Add(HeaderNames.Cookie, cookie);
+            Assert.Equal(HttpStatusCode.OK, (await stillEnabled.GetAsync("/api/auth/me")).StatusCode);
+
+            // The operator flips Auth:AllowSyntheticAuth=false: the issued cookie is revoked at once.
+            using var revoked = disabled.CreateClient(new WebApplicationFactoryClientOptions
+            {
+                AllowAutoRedirect = false,
+                HandleCookies = false,
+            });
+            revoked.DefaultRequestHeaders.Add(HeaderNames.Cookie, cookie);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await revoked.GetAsync("/api/auth/me")).StatusCode);
         }
         finally
         {

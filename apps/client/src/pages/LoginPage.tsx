@@ -7,10 +7,23 @@ import { useSession } from '../api/queries';
 import { ErrorState } from '../components/feedback/ErrorState';
 import { PageHeader } from '../components/layout/PageHeader';
 import { useDocumentTitle } from '../lib/useDocumentTitle';
+import { isUnauthorized } from '../lib/problem';
+import { clearSessionMarker, hasSeenSession } from '../lib/sessionMarker';
 import type { LoginLocationState } from '../App';
 
 const PARTICIPANTS = ['alice', 'bob', 'mallory'] as const;
 type Participant = (typeof PARTICIPANTS)[number];
+
+/**
+ * The radio input itself is sr-only, so the wrapping label must show the keyboard focus
+ * (same token as the rest of the app and the admin sign-in).
+ */
+const LABEL_FOCUS_RING =
+  'focus-within:ring-2 focus-within:ring-(--color-focus) focus-within:ring-offset-2';
+
+function redirectReason(state: unknown): LoginLocationState['reason'] | undefined {
+  return (state as LoginLocationState | null)?.reason;
+}
 
 export function LoginPage() {
   const { t } = useTranslation();
@@ -19,16 +32,37 @@ export function LoginPage() {
   const session = useSession();
   const login = useLogin();
   const [selected, setSelected] = useState<Participant>('alice');
+  // Captured once per mount: the redirect reason lives in history.state, which browsers keep across
+  // a reload, so the notice must not stay derived from the live router state.
+  const [sessionExpired, setSessionExpired] = useState(
+    () => redirectReason(location.state) === 'session-expired'
+  );
   useDocumentTitle('auth.metaTitle');
 
-  const state = (location.state ?? null) as LoginLocationState | null;
-  const sessionExpired = state?.reason === 'session-expired';
-
   useEffect(() => {
-    if (session.data?.isAuthenticated) {
+    // Only a confirmed session redirects home; a stale cached response next to a 401 must not
+    // bounce between the route guard and this page.
+    if (session.isSuccess && session.data.isAuthenticated) {
       navigate('/', { replace: true });
     }
-  }, [session.data, navigate]);
+  }, [session.isSuccess, session.data, navigate]);
+
+  // Consume the redirect reason from history.state so a reload of /login does not repeat the
+  // notice, and drop the tab marker with it: one ended session, one notice.
+  useEffect(() => {
+    if (!sessionExpired || redirectReason(location.state) !== 'session-expired') return;
+    clearSessionMarker();
+    navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
+  }, [sessionExpired, location.pathname, location.search, location.state, navigate]);
+
+  // Full-reload path: no router state survives, but this tab has seen a session and the server now
+  // rejects it. First-time visitors (no marker) get the plain form; a network failure is not an
+  // expired session.
+  useEffect(() => {
+    if (sessionExpired || !isUnauthorized(session.error) || !hasSeenSession()) return;
+    clearSessionMarker();
+    setSessionExpired(true);
+  }, [sessionExpired, session.error]);
 
   function handleSubmit(event: FormEvent): void {
     event.preventDefault();
@@ -72,8 +106,8 @@ export function LoginPage() {
                     key={participant}
                     className={
                       active
-                        ? 'flex cursor-pointer flex-col items-center gap-2 rounded-(--radius-lg) border-2 border-(--color-brand) bg-(--color-brand-soft) p-4 text-center transition-colors'
-                        : 'flex cursor-pointer flex-col items-center gap-2 rounded-(--radius-lg) border-2 border-(--color-line) bg-(--color-surface) p-4 text-center transition-colors hover:border-(--color-ink-muted)'
+                        ? `flex cursor-pointer flex-col items-center gap-2 rounded-(--radius-lg) border-2 border-(--color-brand) bg-(--color-brand-soft) p-4 text-center transition-colors ${LABEL_FOCUS_RING}`
+                        : `flex cursor-pointer flex-col items-center gap-2 rounded-(--radius-lg) border-2 border-(--color-line) bg-(--color-surface) p-4 text-center transition-colors hover:border-(--color-ink-muted) ${LABEL_FOCUS_RING}`
                     }
                   >
                     <input

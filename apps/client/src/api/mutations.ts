@@ -8,6 +8,7 @@ import {
 import type { ProposePurchaseRequest, PurchaseView } from '@duovita/api-client';
 import { createIdempotencyKey } from '../lib/idempotency';
 import { queryKeys } from './queries';
+import { clearSessionMarker } from '../lib/sessionMarker';
 
 export function useLogin() {
   const queryClient = useQueryClient();
@@ -25,7 +26,11 @@ export function useLogout() {
     mutationFn: async () => {
       await postApiAuthLogout();
     },
-    onSettled: () => queryClient.clear()
+    onSettled: () => {
+      // A deliberate sign-out is not an expired session: the login page must not claim one.
+      clearSessionMarker();
+      return queryClient.clear();
+    }
   });
 }
 

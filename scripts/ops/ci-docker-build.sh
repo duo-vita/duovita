@@ -32,6 +32,7 @@ for file in "${dockerfiles[@]}"; do
     ./src/DuoVita.Worker/Dockerfile) tag="duovita-worker:ci" ;;
     ./src/DuoVita.Migrations/Dockerfile) tag="duovita-migrations:ci" ;;
     ./apps/landing/Dockerfile) tag="duovita-landing:ci" ;;
+    ./infra/caddy/Dockerfile) tag="duovita-caddy:ci" ;;
     *) tag="duovita-$(printf '%s' "$file" | tr '[:upper:]' '[:lower:]' | sed 's#[./]#-#g'):ci" ;;
   esac
   echo "==> Building $tag from $file (context $context)"

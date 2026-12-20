@@ -74,6 +74,13 @@ public sealed class AiJobWorker(
         if (claim == JobClaimResult.Busy)
         {
             // Another worker owns the job; the queue redelivers it if that worker never acknowledges.
+            // A job that is already terminal was finished but its acknowledgement was lost (for example
+            // a crash between completion and the ack): acknowledge it now so it is not redelivered forever.
+            if (IsTerminal((await jobGrain.GetAsync()).Status))
+            {
+                await queue.CompleteAsync(jobId);
+            }
+
             return true;
         }
 
@@ -89,12 +96,19 @@ public sealed class AiJobWorker(
         {
             var result = await ExecuteAsync(job, cancellationToken);
             await jobGrain.CompleteAsync(JsonSerializer.Serialize(result, JsonOptions));
-            await queue.CompleteAsync(jobId);
-            logger.LogInformation("AI job {JobId} of kind {Kind} succeeded", jobId, job.Kind);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             logger.LogWarning(exception, "AI job {JobId} of kind {Kind} failed", jobId, job.Kind);
+
+            // Never overwrite a job that is already Succeeded (for example when the completion call
+            // threw after the state was written): acknowledge the queue instead of executing it again.
+            if (string.Equals((await jobGrain.GetAsync()).Status, JobStatuses.Succeeded, StringComparison.Ordinal))
+            {
+                await queue.CompleteAsync(jobId);
+                return true;
+            }
+
             var failed = await jobGrain.FailAsync(exception.Message);
             if (string.Equals(failed.Status, JobStatuses.Failed, StringComparison.Ordinal))
             {
@@ -105,10 +119,21 @@ public sealed class AiJobWorker(
                 // Attempts remain: make the job pending again instead of waiting for the lease.
                 await queue.RetryAsync(jobId);
             }
+
+            return true;
         }
 
+        // Acknowledge only after the job is durably Succeeded and outside the execution try: a transient
+        // queue failure here must not requeue or fail the finished job. The unacknowledged id is
+        // redelivered after the lease and then acknowledged through the terminal-job branch above.
+        await queue.CompleteAsync(jobId);
+        logger.LogInformation("AI job {JobId} of kind {Kind} succeeded", jobId, job.Kind);
         return true;
     }
+
+    private static bool IsTerminal(string? status) =>
+        string.Equals(status, JobStatuses.Succeeded, StringComparison.Ordinal)
+        || string.Equals(status, JobStatuses.Failed, StringComparison.Ordinal);
 
     private async Task<object> ExecuteAsync(JobDto job, CancellationToken cancellationToken)
     {

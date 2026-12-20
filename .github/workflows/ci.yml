@@ -277,6 +277,24 @@ jobs:
           name: trivy-migrations-sarif
           path: trivy-migrations.sarif
           retention-days: 14
+      - name: Trivy image scan (hardened production Caddy, when present)
+        if: hashFiles('infra/caddy/Dockerfile') != ''
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: duovita-caddy:ci
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          limit-severities-for-sarif: true
+          exit-code: "1"
+          format: sarif
+          output: trivy-caddy.sarif
+      - name: Upload Caddy image SARIF
+        if: always() && hashFiles('infra/caddy/Dockerfile') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-caddy-sarif
+          path: trivy-caddy.sarif
+          retention-days: 14
 
   compose-smoke:
     name: Compose smoke
@@ -344,24 +362,27 @@ jobs:
         run: docker compose down -v --remove-orphans
 
   trivy:
-    name: Trivy filesystem and dependency review
+    name: Trivy filesystem and image supply-chain gates
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
       actions: read
-      pull-requests: write
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Trivy filesystem scan (gate on CRITICAL vulnerabilities)
+      - name: Trivy filesystem vulnerability scan of lockfiles (gate on HIGH,CRITICAL)
+        # Replaces actions/dependency-review-action, which needs GitHub Advanced Security and
+        # the Dependency graph that are not enabled for this repository (explicit risk
+        # acceptance, see infra/README.md). Lockfiles (Directory.Packages.props,
+        # pnpm-lock.yaml) are the dependency vulnerability gate.
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: fs
           scan-ref: .
           scanners: vuln
-          severity: CRITICAL
+          severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: "1"
           format: table
@@ -375,11 +396,6 @@ jobs:
           ignore-unfixed: true
           exit-code: "1"
           format: table
-      - name: Dependency review
-        if: github.event_name == 'pull_request'
-        uses: actions/dependency-review-action@v4
-        with:
-          fail-on-severity: high
 
   ci-summary:
     name: CI summary

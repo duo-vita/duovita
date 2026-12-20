@@ -8,6 +8,7 @@ import {
   unwrapData
 } from '@duovita/api-client';
 import type { CatalogResponse, PurchaseView, SessionInfo, WorldView } from '@duovita/api-client';
+import { markSessionSeen } from '../lib/sessionMarker';
 
 /** Central query keys so SignalR events and mutations invalidate the same caches. */
 export const queryKeys = {
@@ -21,7 +22,13 @@ export const queryKeys = {
 export function useSession() {
   return useQuery({
     queryKey: queryKeys.session,
-    queryFn: async ({ signal }) => unwrapData<SessionInfo>(await getApiAuthMe({ signal })),
+    queryFn: async ({ signal }) => {
+      const session = unwrapData<SessionInfo>(await getApiAuthMe({ signal }));
+      // Remember per tab that a session really existed, so a later 401 can be reported as an
+      // expired session instead of a first-time visit even after a full reload of the page.
+      if (session.isAuthenticated) markSessionSeen();
+      return session;
+    },
     staleTime: 60_000
   });
 }

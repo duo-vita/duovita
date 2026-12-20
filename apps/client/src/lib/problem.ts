@@ -33,3 +33,8 @@ export function errorDetail(error: unknown): string | null {
 export function errorTraceId(error: unknown): string | null {
   return isApiError(error) ? (error.problem?.traceId ?? null) : null;
 }
+
+/** True for a 401 from the contract client: the server rejected the session cookie. */
+export function isUnauthorized(error: unknown): boolean {
+  return isApiError(error) && error.status === 401;
+}

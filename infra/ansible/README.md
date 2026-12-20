@@ -26,8 +26,9 @@ ansible-playbook -i infra/ansible/inventory.ini infra/ansible/playbook.yml
 
 - SSH: disables root/password/keyboard-interactive auth, limits auth tries and forwarding,
   keeps the session alive; validates with `sshd -t` before restarting.
-- Firewall: ufw default deny incoming, allow outgoing, SSH restricted to approved CIDRs
-  (or flagged open if none are configured), 80/tcp and 443/tcp public.
+- Firewall: ufw default deny incoming, allow outgoing, SSH restricted to the approved CIDRs in
+  `duovita_allowed_ssh_cidrs` (the play fails fast when the list is empty; SSH is never opened
+  to the world), 80/tcp and 443/tcp public.
 - Updates: unattended-upgrades for security origins, automatic reboot disabled.
 - Docker: installs `docker.io` and `docker-compose-v2`, enables the daemon, adds the deploy user.
 - Time: chrony and UTC.

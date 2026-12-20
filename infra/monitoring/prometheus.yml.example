@@ -1,6 +1,8 @@
-# Example Prometheus configuration for a REMOTE Prometheus scraping DuoVita.
-# No Prometheus is deployed on the small VPS. The backend must expose /metrics (or an OTLP
-# exporter endpoint); until then this is NOT VERIFIED and owned by the backend slice.
+# Example Prometheus configuration for a REMOTE Prometheus that reaches DuoVita through local
+# tunnels: the targets below are 127.0.0.1 on the Prometheus host (forward them with an SSH
+# tunnel or a reverse proxy). No Prometheus is deployed on the small VPS. The backend must
+# expose /metrics (or an OTLP exporter endpoint); until then this is NOT VERIFIED and owned
+# by the backend slice.
 global:
   scrape_interval: 30s
   evaluation_interval: 30s

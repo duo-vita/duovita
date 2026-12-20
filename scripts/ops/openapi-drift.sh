@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Regenerate the OpenAPI document from the running API (or OPENAPI_EXPORT_COMMAND) and compare
-# its normalized contract surface against contracts/openapi.json.
-# Normalization drops descriptions, summaries, operationIds, examples, tags and deployment
-# concerns (info/servers/security) so cosmetic generator differences do not create false drift.
+# its normalized contract surface against contracts/openapi.json (override with CONTRACT=...).
+# Normalization drops descriptions, summaries, operationIds, examples, tags, deprecated flags and
+# deployment info (info/servers), but keeps security schemes and global/per-operation security
+# requirements so authentication regressions are detected.
 set -euo pipefail
 
 BASE_URL="${BASE_URL:-http://127.0.0.1:8080}"
+CONTRACT="${CONTRACT:-contracts/openapi.json}"
 OUT_DIR="${OUT_DIR:-build/openapi}"
 mkdir -p "$OUT_DIR"
 
@@ -42,7 +44,7 @@ command -v "$PYTHON" >/dev/null 2>&1 || PYTHON=python
 
 echo "==> Normalizing"
 "$PYTHON" scripts/ops/openapi_normalize.py "$OUT_DIR/generated.json" "$OUT_DIR/generated.normalized.json"
-"$PYTHON" scripts/ops/openapi_normalize.py contracts/openapi.json "$OUT_DIR/contract.normalized.json"
+"$PYTHON" scripts/ops/openapi_normalize.py "$CONTRACT" "$OUT_DIR/contract.normalized.json"
 
 echo "==> Diffing contract vs generated"
 if diff -u "$OUT_DIR/contract.normalized.json" "$OUT_DIR/generated.normalized.json" > "$OUT_DIR/drift.diff"; then

@@ -47,8 +47,9 @@ changes, remove the synthetic volume first with `docker compose down -v`; Postgr
 - Immutable images pushed to a registry: tag or digest, never `latest` or a bare name.
 - DNS for `DUOVITA_DOMAIN` pointing to the host; ports 80/443 reachable.
 - Secrets in `.env.prod` outside Git (`.env.*` is gitignored); no secrets in Compose or CI.
-- `AllowedHosts` must match `DUOVITA_DOMAIN`; the backend owns appsettings, so coordinate it via
-  `infra/env.prod.example`. Never ship `AllowedHosts=*` in production.
+- `AllowedHosts` must match `DUOVITA_DOMAIN`: `compose.prod.yaml` sets
+  `AllowedHosts=${DUOVITA_DOMAIN}` on the api service (the backend's appsettings default is
+  `*`, so the production override matters). Never ship `AllowedHosts=*` in production.
 - Caddy state directories owned by uid 10001:
   `install -d -o 10001 -g 10001 -m 0750 /var/lib/duovita/caddy /var/lib/duovita/caddy-config`
 
@@ -89,6 +90,10 @@ the real VPS and tune after load/restore tests.
 - All containers drop all capabilities except Caddy's `NET_BIND_SERVICE`; `no-new-privileges`,
   read-only root filesystems with tmpfs, non-root users, JSON logs with rotation.
 - Caddy terminates TLS with HTTP/3, HSTS and security headers; admin API is localhost-only.
+- The API only accepts `Host` = `DUOVITA_DOMAIN`: `compose.prod.yaml` sets
+  `AllowedHosts=${DUOVITA_DOMAIN}` on the api service (the backend's appsettings default is
+  `*`, so the production override matters). Requests without a Host header and the bash
+  `/dev/tcp` readiness check are still allowed.
 - Health checks distinguish liveness from readiness: `/health` and `/api/health/live` are
   liveness (process up), `/api/health/ready` checks database + Orleans. Compose healthchecks,
   `deploy.sh` and `rollback.sh` gate on `/api/health/ready`; the worker healthcheck is process
@@ -102,6 +107,84 @@ the real VPS and tune after load/restore tests.
 - The repo-root build context needs a root `.dockerignore` (`.git`, `node_modules`, `bin/obj`)
   once the backend Dockerfile builds from the root; otherwise image builds are slow and may copy
   local artifacts.
+
+### Hardened Caddy (production TLS terminator)
+
+The production candidate does not use the upstream `caddy:2.11.9-alpine` image directly: its
+binary is built with Go 1.27.3 and carries 13 fixed HIGH CVEs (busybox/ssl_client, openssl QUIC
+DoS, klauspost/compress zstd CVE-2026-116591, x/net DoS), and zstd (`encode zstd gzip` in
+`Caddyfile.prod`) plus HTTP/3 make those paths Internet-reachable. `infra/caddy/Dockerfile`
+builds the hardened image with the same two stages as `apps/landing/Dockerfile` (keep the two
+Dockerfiles in sync):
+
+- `caddy:2.11.9-builder-alpine@sha256:9b3b78b3...` with
+  `CGO_ENABLED=0 xcaddy build v2.11.9 --replace golang.org/x/net=golang.org/x/net@v0.64.0
+  --replace github.com/klauspost/compress=github.com/klauspost/compress@v1.20.2 --output /out/caddy`
+- `caddy:2.11.9-alpine@sha256:003a9780...` + `apk upgrade --no-cache` + the rebuilt binary at
+  `/usr/bin/caddy` (no landing dist).
+
+The image keeps the upstream entrypoint conventions (command
+`caddy run --config /etc/caddy/Caddyfile --adapter caddyfile`, workdir `/srv`, exposed ports
+80/443/443udp/2019) but, like the landing image, defaults to the non-root user `10001:10001`;
+`compose.prod.yaml` pins the same user, adds `NET_BIND_SERVICE` for 80/443 and mounts
+`Caddyfile.prod` at `/etc/caddy/Caddyfile`.
+
+Build and scan locally (no push):
+
+```bash
+docker build -f infra/caddy/Dockerfile -t duovita-caddy:ci .
+docker run --rm -v //var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache/ \
+  aquasec/trivy:0.70.0 image --scanners vuln,secret --severity HIGH,CRITICAL \
+  --ignore-unfixed --exit-code 1 duovita-caddy:ci
+```
+
+`scripts/ops/ci-docker-build.sh` builds it as `duovita-caddy:ci` (CI adds a Trivy HIGH,CRITICAL
+gate for that tag). `CADDY_IMAGE` in `infra/env.prod.example` references the hardened image with
+an immutable tag or digest; `deploy.sh` rejects `:latest` and bare names.
+
+**NOT VERIFIED:** no registry exists yet, so no registry-pushed digest is pinned. The image must
+be built and transferred to the host with `docker save`/`docker load` (see
+`infra/env.prod.example`).
+
+### Authentication and synthetic login
+
+Production runs with `ASPNETCORE_ENVIRONMENT=Production`, so the backend's
+`AllowSyntheticAuth` is **false**: `POST /api/auth/login` returns 403 and the production
+candidate has **no default login path**. Real authentication is out of scope for 001.
+
+`Auth__AllowSyntheticAuth=true` is an **opt-in for synthetic staging verification only**: it
+issues password-less admin-capable sessions. It is documented (commented, default off) in
+`infra/env.prod.example` and must never be enabled on a public host.
+
+Synthetic verification of the prod Compose stack (isolated host, synthetic data only):
+
+```bash
+cp infra/env.prod.example .env.prod          # fill immutable refs, secrets, domain, Caddy dirs
+echo 'Auth__AllowSyntheticAuth=true' >> .env.prod
+docker compose -f compose.prod.yaml --env-file .env.prod up -d
+curl -fsS -c /tmp/duovita.cookies -H 'Content-Type: application/json' \
+  -d @synthetic-login.json -X POST http://<host>/api/auth/login   # body per contracts/openapi.json
+curl -fsS -b /tmp/duovita.cookies http://<host>/api/auth/me
+docker compose -f compose.prod.yaml --env-file .env.prod down     # remove the opt-in afterwards
+```
+
+Remove the opt-in line from `.env.prod` after the check. This procedure is **NOT VERIFIED**
+in this slice (no production images/domain).
+
+### Image build notes
+
+- `apps/landing/Dockerfile` runs `apk upgrade --no-cache`, so the final landing image depends on
+  the Alpine package repositories **at build time**: the base images are digest-pinned, but the
+  upgraded package versions (busybox, busybox-binsh, ssl_client, c-ares, curl, ca-certificates,
+  mailcap) come from the Alpine 3.24 repositories during the build, not from a digest. Builds
+  need egress to the Alpine CDN, and a rebuild can pick newer package versions. The Caddy binary
+  itself is built from the pinned builder image with pinned module replacements (see the
+  Dockerfile).
+- The `--only-upgrade perl-base` lines in the three .NET Dockerfiles
+  (`src/DuoVita.Api/Dockerfile`, `src/DuoVita.Worker/Dockerfile`,
+  `src/DuoVita.Migrations/Dockerfile`) exist only to clear 6 MEDIUM perl-base CVEs in the
+  aspnet base image. They are **not** a general package upgrade: every other package stays at
+  the base image version.
 
 ### Rollback
 
@@ -237,6 +320,7 @@ self-hosted observability stack runs on the small VPS.
 | login → `restart api` → `/api/auth/me` (same cookie jar) | PASS: 204 → 200 → restart (healthy ~9 s) → 200; same `key-*.xml` kept; no-cookie control 401 |
 | `docker compose ps` | db/api/worker/web all `Up (healthy)` |
 | `docker compose logs worker` + restart count | PASS: `Connected to endpoint S172.18.0.2:30000:0`, `RestartCount=0`; outbox polling (`FOR UPDATE SKIP LOCKED`) with no errors after the API recreate |
+| Worker healthcheck positive/negative proofs | PASS: check exits 0 while a dotnet process hosts `DuoVita.Worker.dll`; exits 1 with a non-existent pattern; exits 1 for the shell's own cmdline pattern (comm=sh excluded); `docker compose ps` worker healthy |
 | `/health`, `/api/health`, `/api/health/live`, `/api/health/ready` | 200 each |
 | `/` and `/en/` | 200 each |
 | `curl -i /no-such-page` | HTTP 404, 4093 bytes, RU page, "Страница не найдена" + adults-only notice present |
@@ -248,6 +332,7 @@ self-hosted observability stack runs on the small VPS.
 | `bash scripts/ops/restore-drill.sh` | PASS: `rows=3 total_cents=425`, `RESTORE DRILL PASS` |
 | k6 full profile against real API through Caddy | PASS: 1871 iterations, 0 failed, `http_req_failed=0`, p(95) 14.53 ms, checks 100%, exit 0 |
 | `OPENAPI_EXPORT_COMMAND="docker compose exec -T web wget -qO- http://api:8080/openapi/v1.json" bash scripts/ops/openapi-drift.sh` | PASS: `OpenAPI drift check: PASS`, exit 0 |
+| OpenAPI drift with security comparison (securitySchemes + global/per-operation security) | PASS: `OpenAPI drift check: PASS`; negative proof: temp contract copy without global security → FAIL |
 | `python scripts/check-agents.py` | PASS: `Validated 20 agent profiles (static only)` |
 | Production Compose assertions (JSON config) | PASS: internal `backend`/`silo` networks, no DB ports, non-root users, read-only API, no-new-privileges, `/api/health/ready` healthcheck, worker `/proc` healthcheck |
 | YAML/JSON parse (ci.yml, `compose.yaml`, `compose.prod.yaml`, dependabot, Ansible, alerts) | PASS (PyYAML + JSON parsers) |

@@ -31,9 +31,10 @@ pnpm --filter @duovita/landing test       # scripts/check-content.mjs
 `pnpm --filter @duovita/landing build` runs `scripts/postbuild.mjs` after Astro so the output
 contains both `dist/404.html` (Russian) and `dist/en/404.html` (English; Astro's directory format
 only emits `en/404/index.html`). The server must serve them with a real 404 status: the repository
-`infra/Caddyfile` uses `handle_errors { rewrite * /404.html; file_server }`, which serves the Russian
-page for every error path; routing `/en/*` errors to `/en/404.html` is an infra (Caddy) change
-outside this package.
+`infra/Caddyfile` serves them through `handle_errors`: error paths under `/en/*` are rewritten to
+`/en/404.html`, every other path to `/404.html`, each with a real 404 status. The production landing
+is deployed separately; its vhost must copy the same error routing (documented in
+`infra/Caddyfile.prod`).
 
 ## Design
 

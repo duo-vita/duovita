@@ -1,9 +1,10 @@
 import { Preferences } from '@capacitor/preferences';
 
 /**
- * Secure storage bridge: Capacitor Preferences uses the platform keystore-backed storage on
- * Android/iOS and localStorage on the web. Falls back to localStorage if the native plugin is
- * unavailable (unit tests, older webviews).
+ * Preference storage bridge: Capacitor Preferences uses UserDefaults (iOS) / SharedPreferences
+ * (Android) and localStorage on the web. None of these are encrypted, so only UI preferences
+ * (locale, theme) belong here — never tokens or personal data; the session is an HttpOnly cookie.
+ * Falls back to localStorage if the native plugin is unavailable (unit tests, older webviews).
  */
 export async function readStoredValue(key: string): Promise<string | null> {
   try {

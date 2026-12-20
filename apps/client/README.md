@@ -28,6 +28,16 @@ No endpoint is invented; a contract change requires regenerating the client.
 Synthetic identities: `alice`, `bob` (participants of `demo-world-1`), `mallory` (outsider, 403),
 `admin` (used by the admin console).
 
+## Sign-in and session state
+
+`App.tsx` guards the world routes with `RequireSession`; a missing or rejected session redirects to
+`/login`. The "session expired" notice (`auth.sessionExpired`) appears only when a session really
+existed: React Query still holds the previous authenticated response, or the tab-scoped
+`sessionStorage` marker `duovita.session.seen` (`src/lib/sessionMarker.ts`, no user data) remembers
+one across a full reload. First-time visitors and network/5xx failures get the plain form. An
+explicit sign-out clears the marker; the notice is delivered once (the redirect reason is consumed
+from `history.state`, so reloading `/login` does not repeat it).
+
 ## Live updates
 
 `useWorldLiveUpdates` connects to `/hubs/worlds` and invalidates the world and purchase caches on
@@ -139,5 +149,5 @@ the real database persists between runs.
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `VITE_API_PROXY_TARGET` | `http://localhost:56932` | Dev and preview proxy for `/api` and `/hubs`. |
-| `VITE_API_BASE_URL` | empty (relative) | Absolute API base for native (Capacitor) builds; must be `http(s)://…` on native platforms. |
+| `VITE_API_BASE_URL` | empty (relative) | Absolute API base for native (Capacitor) builds; must be `https://…` on native platforms (`http://` is rejected when the native shell starts: Android blocks cleartext traffic). |
 | `LIVE_SMOKE` | unset | `1` enables `e2e/live-api-smoke.spec.ts` against the real API through the preview proxy. |

@@ -60,7 +60,8 @@ const en = {
   },
   safety: {
     title: 'Safety is the foundation, not an option',
-    subtitle: 'The rules are the same for everyone and apply from the first minute.',
+    subtitle:
+      'The rules are the same for everyone. Applying them from the first minute is a mandatory product requirement; in demo 001 rule enforcement is not implemented.',
     items: [
       {
         title: 'Adults only',
@@ -102,6 +103,7 @@ const en = {
   },
   notFound: {
     title: 'Page not found',
+    metaTitle: 'Page not found — DuoVita',
     body: 'The address seems to have changed.',
     home: 'Back to home'
   }
