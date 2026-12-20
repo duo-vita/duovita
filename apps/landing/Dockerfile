@@ -1,6 +1,6 @@
 # Build context is the repository root (pnpm workspace + root lockfile + root .npmrc).
 # Base images are digest-pinned; update both tag and digest together.
-FROM node:26.13.0-alpine@sha256:8996bb5821d62a8fd9bb27c1cb07462f3fdce6e47d640c6a881ead0b064ce216 AS build
+FROM node:26.15.0-alpine@sha256:df75aada7d777a1df91caffb68473c444bd6c9704280d878e6d66b4f638a58d3 AS build
 WORKDIR /source
 RUN npm install --global pnpm@10.34.10
 
