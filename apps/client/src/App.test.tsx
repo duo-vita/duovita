@@ -87,8 +87,11 @@ describe('client router guards', () => {
     const notice = await screen.findByText('Сессия истекла. Войдите снова, чтобы вернуться в мир.');
     expect(notice.closest('[role="status"]')).not.toBeNull();
     expect(window.location.pathname).toBe('/login');
-    // Delivered once: the marker is consumed together with the notice.
-    expect(window.sessionStorage.getItem('duovita.session.seen')).toBeNull();
+    // Delivered once: the marker is consumed by the passive effect that follows the notice's commit;
+    // `findByText` can observe the commit before that effect runs, so wait for the consumption.
+    await waitFor(() => {
+      expect(window.sessionStorage.getItem('duovita.session.seen')).toBeNull();
+    });
   });
 
   it('does not repeat the expired notice after a reload of /login', async () => {
@@ -101,9 +104,11 @@ describe('client router guards', () => {
     await screen.findByText('Сессия истекла. Войдите снова, чтобы вернуться в мир.');
 
     // The redirect reason came from history.state, which browsers keep across reloads; the page
-    // must consume it instead of leaving it in the history entry.
-    expect((window.history.state as { usr?: unknown } | null)?.usr ?? null).toBeNull();
-    expect(window.sessionStorage.getItem('duovita.session.seen')).toBeNull();
+    // must consume it instead of leaving it in the history entry (same passive effect as above).
+    await waitFor(() => {
+      expect((window.history.state as { usr?: unknown } | null)?.usr ?? null).toBeNull();
+      expect(window.sessionStorage.getItem('duovita.session.seen')).toBeNull();
+    });
 
     first.unmount();
     const second = await renderApp();
