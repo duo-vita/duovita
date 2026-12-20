@@ -139,6 +139,8 @@ docker run --rm -v //var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/ro
 ```
 
 `scripts/ops/ci-docker-build.sh` builds it as `duovita-caddy:ci` (CI adds a Trivy HIGH,CRITICAL
+gate for that tag). `CADDY_IMAGE` in `infra/env.prod.example` references the hardened image with
+an immutable tag or digest; `deploy.sh` rejects `:latest` and bare names.
 
 Gate scope and residuals: the gate tolerates vulnerabilities without a fix (`--ignore-unfixed`;
 at the time of writing one unfixed HIGH in `go-jose`, an ACME dependency, plus MEDIUMs). The
@@ -153,8 +155,6 @@ docker image inspect --format '{{.Id}}' duovita-caddy:0.1.0 > duovita-caddy-0.1.
 # ... docker save / copy / docker load on the host ...
 docker image inspect --format '{{.Id}}' duovita-caddy:0.1.0   # must equal the recorded ID
 ```
-gate for that tag). `CADDY_IMAGE` in `infra/env.prod.example` references the hardened image with
-an immutable tag or digest; `deploy.sh` rejects `:latest` and bare names.
 
 **NOT VERIFIED:** no registry exists yet, so no registry-pushed digest is pinned. The image must
 be built and transferred to the host with `docker save`/`docker load` (see

@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 
 namespace DuoVita.Api.Hosting;
 
@@ -10,11 +11,27 @@ namespace DuoVita.Api.Hosting;
 /// </summary>
 public static class AllowedHostsGuard
 {
-    /// <summary>True when the configured AllowedHosts value accepts every host (empty or "*").</summary>
+    private static readonly string[] AnyHostLiterals = ["*", "[::]", "0.0.0.0"];
+
+    /// <summary>
+    /// True when the configured AllowedHosts value lets every non-empty Host header through, following
+    /// the HostFiltering middleware: entries are separated by ";" (commas are not separators), empty
+    /// entries are dropped, and a missing list or any "*", "[::]" or "0.0.0.0" entry allows any host.
+    /// </summary>
     public static bool IsUnrestricted(string? allowedHosts)
     {
-        var trimmed = allowedHosts?.Trim();
-        return string.IsNullOrEmpty(trimmed) || trimmed == "*";
+        if (string.IsNullOrWhiteSpace(allowedHosts))
+        {
+            return true;
+        }
+
+        var entries = allowedHosts.Split(';', StringSplitOptions.RemoveEmptyEntries);
+        if (entries.Length == 0)
+        {
+            return true;
+        }
+
+        return entries.Any(entry => AnyHostLiterals.Contains(Normalize(entry), StringComparer.OrdinalIgnoreCase));
     }
 
     /// <summary>Logs a warning in Production when AllowedHosts still accepts every host.</summary>
@@ -36,5 +53,18 @@ public static class AllowedHostsGuard
         }
 
         app.Logger.LogInformation("AllowedHosts restricts the API to {AllowedHosts}.", allowedHosts);
+    }
+
+    private static string Normalize(string entry)
+    {
+        var trimmed = entry.Trim();
+        try
+        {
+            return new HostString(trimmed).ToUriComponent();
+        }
+        catch (InvalidOperationException)
+        {
+            return trimmed;
+        }
     }
 }

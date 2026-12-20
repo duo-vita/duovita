@@ -50,19 +50,21 @@ public sealed class JobGrain(IOptions<AiOptions> aiOptions) : Grain<JobState>, I
     public async Task<JobDto> EnqueueAsync(string kind, string inputJson)
     {
         var now = DateTimeOffset.UtcNow;
-        State.JobId = this.GetPrimaryKeyString();
-        State.Kind = kind;
-        State.InputJson = inputJson;
-        State.Status = JobStatuses.Queued;
-        State.OutputJson = null;
-        State.Error = null;
-        State.UpdatedAtUtc = now;
-        if (State.CreatedAtUtc == default)
+        var jobId = this.GetPrimaryKeyString();
+        await PersistAsync(() =>
         {
-            State.CreatedAtUtc = now;
-        }
-
-        await WriteStateOrRollbackAsync();
+            State.JobId = jobId;
+            State.Kind = kind;
+            State.InputJson = inputJson;
+            State.Status = JobStatuses.Queued;
+            State.OutputJson = null;
+            State.Error = null;
+            State.UpdatedAtUtc = now;
+            if (State.CreatedAtUtc == default)
+            {
+                State.CreatedAtUtc = now;
+            }
+        });
         return ToDto();
     }
 
@@ -85,10 +87,12 @@ public sealed class JobGrain(IOptions<AiOptions> aiOptions) : Grain<JobState>, I
         {
             if (!isTerminalFailure)
             {
-                State.Status = JobStatuses.Failed;
-                State.Error = $"Job exceeded the maximum of {MaxAttempts} attempts.";
-                State.UpdatedAtUtc = now;
-                await WriteStateOrRollbackAsync();
+                await PersistAsync(() =>
+                {
+                    State.Status = JobStatuses.Failed;
+                    State.Error = $"Job exceeded the maximum of {MaxAttempts} attempts.";
+                    State.UpdatedAtUtc = now;
+                });
             }
 
             return JobClaimResult.Exhausted;
@@ -99,20 +103,25 @@ public sealed class JobGrain(IOptions<AiOptions> aiOptions) : Grain<JobState>, I
             return JobClaimResult.Busy;
         }
 
-        State.Status = JobStatuses.InProgress;
-        State.Attempts++;
-        State.UpdatedAtUtc = now;
-        await WriteStateOrRollbackAsync();
+        await PersistAsync(() =>
+        {
+            State.Status = JobStatuses.InProgress;
+            State.Attempts++;
+            State.UpdatedAtUtc = now;
+        });
         return JobClaimResult.Claimed;
     }
 
     public async Task<JobDto> CompleteAsync(string outputJson)
     {
-        State.Status = JobStatuses.Succeeded;
-        State.OutputJson = outputJson;
-        State.Error = null;
-        State.UpdatedAtUtc = DateTimeOffset.UtcNow;
-        await WriteStateOrRollbackAsync();
+        var now = DateTimeOffset.UtcNow;
+        await PersistAsync(() =>
+        {
+            State.Status = JobStatuses.Succeeded;
+            State.OutputJson = outputJson;
+            State.Error = null;
+            State.UpdatedAtUtc = now;
+        });
         return ToDto();
     }
 
@@ -123,47 +132,69 @@ public sealed class JobGrain(IOptions<AiOptions> aiOptions) : Grain<JobState>, I
     public async Task<JobDto> FailAsync(string errorMessage)
     {
         var now = DateTimeOffset.UtcNow;
-        State.Error = errorMessage;
-        State.UpdatedAtUtc = now;
-        if (State.Attempts >= MaxAttempts)
+        await PersistAsync(() =>
         {
-            State.Status = JobStatuses.Failed;
-            State.Error = $"Job failed after {State.Attempts} attempts: {errorMessage}";
-        }
-        else
-        {
-            State.Status = JobStatuses.Queued;
-        }
-
-        await WriteStateOrRollbackAsync();
+            State.Error = errorMessage;
+            State.UpdatedAtUtc = now;
+            if (State.Attempts >= MaxAttempts)
+            {
+                State.Status = JobStatuses.Failed;
+                State.Error = $"Job failed after {State.Attempts} attempts: {errorMessage}";
+            }
+            else
+            {
+                State.Status = JobStatuses.Queued;
+            }
+        });
         return ToDto();
     }
 
     public Task<JobDto> GetAsync() => Task.FromResult(ToDto());
 
     /// <summary>
-    /// Writes state and restores the in-memory fields when the store rejects the write, then deactivates
-    /// the grain so the next call reloads the durable state. A caller that reads the grain after a failed
-    /// completion (for example the worker deciding whether to acknowledge the queue) must never observe a
-    /// transition that is not durable: a phantom Succeeded would let the queue forget a job that is still
-    /// InProgress on disk. The runtime may re-execute a call whose response failed in flight, so the
-    /// in-memory copy is not trusted after a storage failure.
+    /// Applies a state transition and writes it durably. When the store rejects the write, the whole
+    /// state is restored to its pre-transition value and the grain is deactivated so the next call
+    /// reloads the durable state. A reader that reaches the grain after a failed completion (for
+    /// example the worker deciding whether to acknowledge the queue) must never observe a transition
+    /// that is not durable: a phantom Succeeded would let the queue forget a job that is still
+    /// InProgress on disk, and a message already queued on the activation can read the in-memory copy
+    /// before the deactivation completes.
     /// </summary>
-    private async Task WriteStateOrRollbackAsync()
+    private async Task PersistAsync(Action transition)
     {
-        var snapshot = (State.Status, State.OutputJson, State.Error, State.Attempts, State.UpdatedAtUtc);
+        var before = new JobState
+        {
+            JobId = State.JobId,
+            Kind = State.Kind,
+            InputJson = State.InputJson,
+            Status = State.Status,
+            OutputJson = State.OutputJson,
+            Error = State.Error,
+            Attempts = State.Attempts,
+            CreatedAtUtc = State.CreatedAtUtc,
+            UpdatedAtUtc = State.UpdatedAtUtc,
+        };
+
+        transition();
         try
         {
             await WriteStateAsync();
         }
         catch
         {
-            (State.Status, State.OutputJson, State.Error, State.Attempts, State.UpdatedAtUtc) = snapshot;
+            State.JobId = before.JobId;
+            State.Kind = before.Kind;
+            State.InputJson = before.InputJson;
+            State.Status = before.Status;
+            State.OutputJson = before.OutputJson;
+            State.Error = before.Error;
+            State.Attempts = before.Attempts;
+            State.CreatedAtUtc = before.CreatedAtUtc;
+            State.UpdatedAtUtc = before.UpdatedAtUtc;
             DeactivateOnIdle();
             throw;
         }
     }
-
     private JobDto ToDto() => new(
         State.JobId,
         State.Kind,
