@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.VisualStudio.JavaScript.Sdk">
+  <!--
+	DuoVita frontend workspace wrapper for Solution Explorer.
+	The build/test commands are pnpm scripts; this project never compiles code itself.
+	Open DuoVita.slnx for the .NET solution and add this .esproj next to it if desired.
+  -->
+  <PropertyGroup>
+	<StartupCommand>pnpm run dev</StartupCommand>
+	<TestCommand>pnpm -r test</TestCommand>
+	<ProductionBuildCommand>pnpm -r build</ProductionBuildCommand>
+	<PublishAssetsDirectory>$(MSBuildProjectDirectory)\apps\client\dist</PublishAssetsDirectory>
+	<ShouldRunBuildScript>false</ShouldRunBuildScript>
+	<ShouldRunNpmInstall>false</ShouldRunNpmInstall>
+	<JavaScriptTestRoot>apps\client\src</JavaScriptTestRoot>
+	<JavaScriptTestFramework>Vitest</JavaScriptTestFramework>
+  </PropertyGroup>
+  <ItemGroup>
+	<Content Include="package.json;pnpm-workspace.yaml;pnpm-lock.yaml;.npmrc;*.md" />
+	<Content Include="apps\client\src\**\*.*;apps\client\e2e\**\*.*;apps\client\public\**\*.*;apps\client\*.json;apps\client\*.ts;apps\client\*.html;apps\client\*.md" />
+	<Content Include="apps\admin\src\**\*.*;apps\admin\public\**\*.*;apps\admin\*.json;apps\admin\*.ts;apps\admin\*.html;apps\admin\*.md" />
+	<Content Include="apps\landing\src\**\*.*;apps\landing\scripts\**\*.*;apps\landing\public\**\*.*;apps\landing\*.json;apps\landing\*.mjs;apps\landing\*.md" />
+	<Content Include="packages\api-client\src\**\*.*;packages\api-client\*.json;packages\api-client\*.ts;packages\api-client\*.md" />
+	<Content Include="packages\ui\src\**\*.*;packages\ui\*.json;packages\ui\*.ts;packages\ui\*.md" />
+	<None Remove="node_modules\**;dist\**;coverage\**;test-results\**;playwright-report\**;apps\client\android\**;apps\client\dist\**;apps\admin\dist\**;apps\landing\dist\**;apps\landing\.astro\**" />
+  </ItemGroup>
+</Project>

@@ -1,3 +1,553 @@
-# Deployment
-Current Compose is loopback-only synthetic smoke. No real users. Set .env locally and run docker compose up --build -d; curl http://localhost:8080/api/health; docker compose down (never -v on real data). Health currently checks process only.
-Production gate T008/T009: choose legal region/provider, provision Ubuntu LTS with OpenTofu (provider API not selected), Ansible hardened SSH/firewall/updates, Docker Compose with pinned images, Caddy TLS domain, private PostgreSQL network, least privilege and secrets outside Git; separate migrations, rollback and health checks. Offsite encrypted pgBackRest/WAL, independent provider and deletion-resistant copy, restore drill before public pilot. External uptime check, redacted telemetry, disk/CPU/RAM alerts; 4 vCPU/6 GB target measured not guaranteed. Staging EU synthetic; never export real RU data. No actual server or domain configured.
+# Infrastructure — DuoVita
+
+Status: **production candidate**. Nothing has been deployed to a real host: no domain, cloud provider, registry or production approval exists. The local Compose stack builds the real API, worker and landing images from current sources (`docker compose up --build -d` PASS); db/api/worker/web are healthy through Caddy, the worker is connected to the Orleans silo at `api:30000` (`RestartCount=0`), and the k6 full profile, OpenAPI drift, backup/restore drill and deploy/rollback guards pass. Playwright e2e is reported by the frontend/QA slice (30 passed / 4 skipped, live smoke 4/4 on this workstation); the infra slice did not run it. Everything requiring a Linux VM, provider, domain or public TLS is **NOT VERIFIED** (see the end of this file).
+
+## Layout
+
+| Path | Purpose |
+|---|---|
+| `compose.yaml` | Loopback-only synthetic dev/smoke stack (PostgreSQL, API, worker, landing + Caddy) |
+| `compose.prod.yaml` | Production candidate: immutable images, non-root, internal DB/silo networks, limits, Caddy TLS |
+| `Caddyfile` | Dev HTTP routing: API/SignalR/OpenAPI proxies, landing + RU/EN 404 pages |
+| `Caddyfile.prod` | Production HTTPS termination; OpenAPI/Swagger intentionally not exposed |
+| `env.prod.example` | Production env template (immutable refs, domain, secrets, AllowedHosts coordination) |
+| `backup/` | pgBackRest template, backup/restore runbook, local drill evidence |
+| `tofu/` | OpenTofu provider adapter skeleton (provider not selected) |
+| `ansible/` | Ubuntu hardening playbook (SSH CIDR fail-fast assertion, ufw, unattended-upgrades, Docker, fail2ban) |
+| `monitoring/` | Liveness/readiness, Prometheus scrape/alert examples, metrics implementation status |
+| `scripts/ops/` | Deploy, rollback, backup, restore drill, production-profile drill (`prod-drill.sh`), immutable image export (`ci-docker-export.sh`), OpenAPI drift, CI image build |
+
+## Local synthetic smoke
+
+```bash
+cp .env.example .env            # set a local password
+docker compose config
+docker compose up --build -d    # builds db/api/worker/landing from current sources
+curl --fail http://127.0.0.1:8080/health
+curl --fail http://127.0.0.1:8080/
+curl -i http://127.0.0.1:8080/no-such-page    # RU 404 with the built Astro page
+curl -i http://127.0.0.1:8080/en/no-such-page # EN 404 with the built Astro page
+docker compose down             # add -v only for synthetic data (also deletes api-keys → sessions reset)
+```
+
+Loopback only (`127.0.0.1:8080`), synthetic data, no real users. If `POSTGRES_PASSWORD`
+changes, remove the synthetic volume first with `docker compose down -v`; PostgreSQL ignores
+`POSTGRES_PASSWORD` when the data directory exists.
+
+> Integration note (2026-12-19): `dotnet build DuoVita.slnx -c Release` passes (0 warnings,
+> 0 errors) and `docker compose up --build -d` exits 0. db/api/worker/web are healthy through
+> Caddy; the worker connects to `api:30000` (`RestartCount=0`) and polls the outbox with
+> `FOR UPDATE SKIP LOCKED`. The earlier backend DI/compile blockers are fixed.
+
+## Production candidate
+
+### Prerequisites
+
+- Ubuntu LTS host, 4 vCPU / 6 GB, Docker Compose v2.
+- Immutable images: tag or digest, never `latest` or a bare name. No registry exists yet: the CI
+  `docker-build` job exports the scanned candidate images as the `duovita-images-<sha>` artifact
+  (`docker save | gzip` tarballs + `SHA256SUMS` + `images.lock.json`); transfer them to the host with
+  `docker load` (see "Transferring images to a host") and deploy with `IMAGES_LOCK=images.lock.json`
+  so that `deploy.sh` verifies every image ID before touching containers.
+- DNS for `DUOVITA_DOMAIN` pointing to the host; ports 80/443 reachable.
+- Secrets in `.env.prod` outside Git (`.env.*` is gitignored); no secrets in Compose or CI.
+- `AllowedHosts` must match `DUOVITA_DOMAIN`: `compose.prod.yaml` sets
+  `AllowedHosts=${DUOVITA_DOMAIN}` on the api service (the backend's appsettings default is
+  `*`, so the production override matters). Never ship `AllowedHosts=*` in production.
+- Caddy state directories owned by uid 10001:
+  `install -d -o 10001 -g 10001 -m 0750 /var/lib/duovita/caddy /var/lib/duovita/caddy-config`
+
+### Deploy (requires human approval)
+
+```bash
+cp infra/env.prod.example .env.prod
+# fill immutable references, secrets, domain, MIGRATIONS_COMMAND, Caddy directories
+APPROVAL=yes ENV_FILE=.env.prod bash scripts/ops/deploy.sh
+```
+
+`deploy.sh` refuses without `APPROVAL=yes`, rejects tracked env files and floating tags,
+validates Compose, pulls images with `PULL_POLICY` (default `missing`: only images absent from the
+host are pulled, which covers both registry-pushed images and images transferred with
+`docker save`/`docker load`; `always` forces a registry pull of every image and therefore rejects
+local-only images), runs the one-shot migration and starts the stack with health gates. It does
+not approve anything by itself. Two optional hooks exist for the disposable production-profile
+drill only and stay empty in production: `COMPOSE_OVERRIDE` (an extra Compose file applied after
+`compose.prod.yaml`) and `HEALTH_CURL_ARGS` (extra curl arguments for the final health check, e.g.
+a private CA and `--resolve`); see "Production-profile drill (disposable)".
+
+Production guards (deploy.sh and rollback.sh alike): an effective `Auth__AllowSyntheticAuth=true`
+is refused unless `DRILL_SYNTHETIC_AUTH=yes` is also set (reserved for the drill on a disposable
+host; the value is compared case-insensitively, so `True`/`TRUE` are refused too). `HEALTH_CURL_ARGS`
+may not disable or redirect TLS verification (the health check is the only TLS proof of a
+deployment): rejected are `-k`/`--insecure`, also inside a short-option cluster such as `-sk` or
+`-kfsS`, `-K`/`--config` (could load the same settings from a file), `--proxy`, `--preproxy` and
+`--connect-to`; `HEALTH_URL` must start with `https://`. `--cacert`, `--resolve` and
+`--ssl-no-revoke` stay allowed for private-CA drills. The effective curl arguments are always logged,
+an active `COMPOSE_OVERRIDE` is logged with its sha256, and the hooks (`PULL_POLICY`,
+`COMPOSE_OVERRIDE`, `HEALTH_CURL_ARGS`, `HEALTH_URL`, `IMAGES_LOCK`, `DRILL_SYNTHETIC_AUTH`) are
+operator shell variables: setting one of them inside the env file is refused.
+
+`IMAGES_LOCK=<path>` (requires `jq`) looks every image variable up in `images.lock.json` from
+`scripts/ops/ci-docker-export.sh` and refuses to deploy on a missing entry: tag refs by exact
+`tag`; digest refs (`repo:tag@sha256:...`, `repo@sha256:...` or a bare `sha256:...` image ID) by
+digest suffix over `repoDigests`/`localRepoDigests` or by `imageId`. The primary check stays the
+comparison of the local `docker image inspect` ID with the recorded `imageId` ("refusing to deploy a
+different image"). A fresh lock covers all five variables (`API_IMAGE`, `WORKER_IMAGE`,
+`MIGRATIONS_IMAGE`, `POSTGRES_IMAGE`, `CADDY_IMAGE`): the exporter records the pinned PostgreSQL
+image (`tarball: null`, `digestSource: "pulled"`) when it is present locally. `IMAGES_LOCK` is
+REQUIRED in the runbook for images transferred with `docker save`/`docker load` (there is no
+registry to pull from, so the lock is the only proof that the host runs the scanned image).
+`deploy.sh` always prints the local image IDs of the images that `PULL_POLICY=missing` did not
+pull. Proven locally with a `docker` shim that intercepts `compose up`: 7 refusal paths and 3 accept
+paths (exact tag, digest-suffix match, bare `sha256:` ref) reached the start stage without starting
+anything; the drill below handed `build/images/images.lock.json` to `deploy.sh` (5 × "image ID
+matches").
+
+### Resource budgets (4 vCPU / 6 GB target)
+
+| Service | CPU limit | Memory limit | CPU reservation | Memory reservation |
+|---|---:|---:|---:|---:|
+| db | 0.75 | 1280M | 0.25 | 256M |
+| migrate | 0.50 | 384M | – | – |
+| api | 1.25 | 1792M | 0.50 | 512M |
+| worker | 0.50 | 768M | 0.20 | 256M |
+| caddy | 0.25 | 128M | – | – |
+| **Total** | **3.25** | **4352M** | **0.95** | **1024M** |
+
+Limits are ceilings, not guarantees; roughly 1.6 GB remains for the OS and page cache. Measure
+the real VPS and tune after load/restore tests.
+
+### Network and security
+
+- `db` is only on the internal `backend` network: no host port, no egress.
+- `api` and `worker` additionally join the internal `silo` network for Orleans traffic; `caddy`
+  is only on `frontend`, and `api` keeps `frontend` solely for :8080.
+- **Residual silo exposure:** Docker networks cannot filter ports. Caddy shares `frontend` with
+  `api`, so the silo port (30000) remains reachable from the Caddy container; full segmentation
+  requires Orleans connection filtering/token auth (follow-up, not claimed here).
+- All containers drop all capabilities except Caddy's `NET_BIND_SERVICE`; `no-new-privileges`,
+  read-only root filesystems with tmpfs, non-root users, JSON logs with rotation.
+- Caddy terminates TLS with HTTP/3, HSTS and security headers; admin API is localhost-only.
+- The API only accepts `Host` = `DUOVITA_DOMAIN`: `compose.prod.yaml` sets
+  `AllowedHosts=${DUOVITA_DOMAIN}` on the api service (the backend's appsettings default is
+  `*`, so the production override matters). Requests without a Host header and the bash
+  `/dev/tcp` readiness check are still allowed.
+- Health checks distinguish liveness from readiness: `/health` and `/api/health/live` are
+  liveness (process up), `/api/health/ready` checks database + Orleans. Compose healthchecks,
+  `deploy.sh` and `rollback.sh` gate on `/api/health/ready`; the worker healthcheck is process
+  liveness via `/proc/*/cmdline` (compatible with `init: true`).
+- The API image must expose `/health` on port 8080; the Compose healthcheck uses bash `/dev/tcp`
+  because the .NET base image has no curl/wget.
+- API and worker root filesystems are read-only. The API persists its DataProtection key ring in
+  the `api-keys` named volume at `/keys` (see "API data-protection keys"); `/tmp` is tmpfs for
+  ephemeral files only. The worker does not use DataProtection.
+- `db` runs as uid 70 (the `postgres:17-alpine` user). Adjust the uid if a different image is pinned.
+- The repo-root build context needs a root `.dockerignore` (`.git`, `node_modules`, `bin/obj`)
+  once the backend Dockerfile builds from the root; otherwise image builds are slow and may copy
+  local artifacts.
+
+### Hardened Caddy (production TLS terminator)
+
+The production candidate does not use the upstream `caddy:2.11.9-alpine` image directly: its
+binary is built with Go 1.27.3 and carries 13 fixed HIGH CVEs (busybox/ssl_client, openssl QUIC
+DoS, klauspost/compress zstd CVE-2026-116591, x/net DoS), and zstd (`encode zstd gzip` in
+`Caddyfile.prod`) plus HTTP/3 make those paths Internet-reachable. `infra/caddy/Dockerfile`
+builds the hardened image with the same two stages as `apps/landing/Dockerfile` (keep the two
+Dockerfiles in sync):
+
+- `caddy:2.11.9-builder-alpine@sha256:9b3b78b3...` with
+  `CGO_ENABLED=0 xcaddy build v2.11.9 --replace golang.org/x/net=golang.org/x/net@v0.64.0
+  --replace github.com/klauspost/compress=github.com/klauspost/compress@v1.20.2 --output /out/caddy`
+- `caddy:2.11.9-alpine@sha256:003a9780...` + `apk upgrade --no-cache` + the rebuilt binary at
+  `/usr/bin/caddy` (no landing dist).
+
+The image keeps the upstream entrypoint conventions (command
+`caddy run --config /etc/caddy/Caddyfile --adapter caddyfile`, workdir `/srv`, exposed ports
+80/443/443udp/2019) but, like the landing image, defaults to the non-root user `10001:10001`;
+`compose.prod.yaml` pins the same user, adds `NET_BIND_SERVICE` for 80/443 and mounts
+`Caddyfile.prod` at `/etc/caddy/Caddyfile`.
+
+Build and scan locally (no push):
+
+```bash
+docker build -f infra/caddy/Dockerfile -t duovita-caddy:ci .
+docker run --rm -v //var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache/ \
+  aquasec/trivy:0.70.0 image --scanners vuln,secret --severity HIGH,CRITICAL \
+  --ignore-unfixed --exit-code 1 duovita-caddy:ci
+```
+
+`scripts/ops/ci-docker-build.sh` builds it as `duovita-caddy:ci` (CI adds a Trivy HIGH,CRITICAL
+gate for that tag). `CADDY_IMAGE` in `infra/env.prod.example` references the hardened image with
+an immutable tag or digest; `deploy.sh` rejects `:latest` and bare names.
+
+Gate scope and residuals: the gate tolerates vulnerabilities without a fix (`--ignore-unfixed`;
+at the time of writing one unfixed HIGH in `go-jose`, an ACME dependency, plus MEDIUMs). The
+image deployed to a host is an operator-local build transferred with `docker save`/`docker load`
+under an immutable tag, so it is not byte-bound to the scanned CI image and no registry digest
+exists yet (NOT VERIFIED on a host). Before transferring, scan the exact tag you deploy and record
+its image ID; after loading, compare the IDs and scan again:
+
+```bash
+docker build -f infra/caddy/Dockerfile -t duovita-caddy:0.1.0 .
+docker image inspect --format '{{.Id}}' duovita-caddy:0.1.0 > duovita-caddy-0.1.0.image-id
+# ... docker save / copy / docker load on the host ...
+docker image inspect --format '{{.Id}}' duovita-caddy:0.1.0   # must equal the recorded ID
+```
+
+**NOT VERIFIED:** no registry exists yet, so no registry-pushed digest is pinned. The image must
+be built and transferred to the host with `docker save`/`docker load` (see
+`infra/env.prod.example`).
+
+### Authentication and synthetic login
+
+Production runs with `ASPNETCORE_ENVIRONMENT=Production`, so the backend's
+`AllowSyntheticAuth` is **false**: `POST /api/auth/login` returns 403 and the production
+candidate has **no default login path**. Real authentication is out of scope for 001.
+
+`compose.prod.yaml` forwards `AUTH_ALLOW_SYNTHETIC_AUTH` (default `false`, documented in
+`infra/env.prod.example`) as `Auth__AllowSyntheticAuth`. Until 2026-12-20 the variable was
+documented but not forwarded, so setting it in `.env.prod` had no effect. `true` is an **opt-in
+for an isolated, disposable host only**: it issues password-less admin-capable sessions and must
+never be enabled on a public host or in a real `.env.prod`. `scripts/ops/prod-drill.sh` sets it in
+its own generated drill env so the k6 authenticated scenario (POST `/api/auth/login`, GET
+`/api/worlds`) can run through the production proxy; the same drill proves that anonymous API
+access is refused (401) even with the opt-in enabled. The production default (`false` → login
+403) is covered by the backend tests, not by the drill.
+
+### Image build notes
+
+- `apps/landing/Dockerfile` runs `apk upgrade --no-cache`, so the final landing image depends on
+  the Alpine package repositories **at build time**: the base images are digest-pinned, but the
+  upgraded package versions (busybox, busybox-binsh, ssl_client, c-ares, curl, ca-certificates,
+  mailcap) come from the Alpine 3.24 repositories during the build, not from a digest. Builds
+  need egress to the Alpine CDN, and a rebuild can pick newer package versions. The Caddy binary
+  itself is built from the pinned builder image with pinned module replacements (see the
+  Dockerfile).
+- The `--only-upgrade perl-base` lines in the three .NET Dockerfiles
+  (`src/DuoVita.Api/Dockerfile`, `src/DuoVita.Worker/Dockerfile`,
+  `src/DuoVita.Migrations/Dockerfile`) exist only to clear 6 MEDIUM perl-base CVEs in the
+  aspnet base image. They are **not** a general package upgrade: every other package stays at
+  the base image version.
+
+### Rollback
+
+```bash
+APPROVAL=yes bash scripts/ops/rollback.sh .env.prod.previous
+```
+
+The script takes a fresh encrypted logical backup (requires `BACKUP_PASSPHRASE`), switches
+`API_IMAGE`/`WORKER_IMAGE`/`MIGRATIONS_IMAGE` to the previous immutable references, recreates the
+services and health-checks. A destructive schema migration requires restoring the matching backup
+instead of an image-only rollback.
+
+### Production-profile drill (disposable)
+
+`scripts/ops/prod-drill.sh` deploys the production candidate with the documented procedure on a
+**disposable** Docker host — locally on Docker Desktop, in CI on a GitHub `ubuntu-latest` runner —
+under the Compose project `duovita-drill` (the dev stack `duovita-dev` is never touched) and records
+evidence under `test-results/prod-drill/` (gitignored). Synthetic values only; the `APPROVAL=yes`
+it passes to `deploy.sh` is explicitly **not** a production approval.
+
+**Exposure.** The drill's Compose override binds the published ports to `127.0.0.1` only
+(`ports: !override` with `127.0.0.1:80:80`, `127.0.0.1:443:443`, `127.0.0.1:443:443/udp`; Compose
+merges plain `ports` lists as a union with the production 0.0.0.0 bindings, so `!override` — Docker
+Compose ≥ 2.24 — is required, and the drill asserts exactly three loopback-bound entries against
+`docker compose config` before anything starts; see `ports.txt`), because the drill enables the
+synthetic password-less admin login (`AUTH_ALLOW_SYNTHETIC_AUTH=true`) inside the drill project: the
+CI runner is isolated, but a local run would otherwise expose the drill API to the LAN for the two
+minutes of the drill. The synthetic login exists only in the drill project; teardown removes every
+container, volume, network and temp directory. Production keeps synthetic auth off and publishes on
+all interfaces behind its firewall.
+
+What it proves (exit 0 only if every check passes):
+
+- `deploy.sh` + `compose.prod.yaml`: `DEPLOY PASS` on `https://drill.duovita.local/api/health/ready`
+  with strict TLS; `compose ps` shows api/worker/caddy/db healthy and `migrate` exited 0;
+  `docker inspect` confirms the declared memory/CPU limits (db 1280M/0.75, api 1792M/1.25,
+  worker 768M/0.50, caddy 128M/0.25) and the runtime uids (70, 1654, 1654, 10001);
+  `RestartCount=0` and `OOMKilled=false` after deploy and after load.
+- HTTPS through the production Caddy routing: `/health`, `/api/health`, `/api/health/ready`,
+  `/api/health/live` → 200 with the drill root CA (`curl --cacert ... --resolve`), HTTP → HTTPS
+  redirect (308), HSTS header, anonymous `GET /api/worlds` → 401, and the same request without the
+  CA fails verification (curl exit 60).
+- Synthetic application data through the production proxy with the synthetic login (cookie
+  sessions): alice proposes and bob confirms one purchase in `demo-world-1` (`POST
+  /api/worlds/demo-world-1/purchases`, then `.../purchases/{id}/confirm`, each with an
+  `Idempotency-Key` header). The drill FAILs unless `Worlds`, `Purchases` and `OutboxEvents` have
+  rows before the backup.
+- `backup.sh` on the deployed stack (`BACKUP_PASSPHRASE`, `REQUIRE_OFFSITE=0`: local drill, no
+  offsite copy), checksum verification, openssl decryption and `pg_restore` into a disposable
+  PostgreSQL container; row counts of every `public` table must be identical between the drill DB
+  and the restored DB (13 tables / 38 rows on the recorded run) and the confirmed purchase must
+  exist with status `confirmed` in the restored database.
+- Resource usage under the k6 full smoke profile (`tests/load/k6/smoke.js`, 13 VUs / 30 s, strict
+  TLS via `SSL_CERT_FILE`; k6 pinned as `grafana/k6:1.0.0@sha256:f21270290d70…`): the published
+  ports are loopback-only, so k6 joins the drill's Compose
+  `frontend` network with `--add-host drill.duovita.local:<caddy container IP>` and measures through
+  the production proxy exactly like an external client (no host-gateway attempt). Topology note:
+  api/worker also attach to `frontend` in production (egress), so k6 could technically reach
+  `api:8080` directly but never does (BASE_URL only); db is unreachable (backend network only).
+  `docker stats` is sampled every 5 s into `docker-stats.csv`: per-container CPU/memory peaks, the
+  sum of memory peaks against the 6 GB target and the Compose limit sum, and the k6 summary
+  (iterations, `http_req_failed`, p95). Thresholds: no restart/OOM, `http_req_failed` ≤ 1%,
+  p(95) ≤ 500 ms, at least 10 stats samples, k6 exit 0.
+- Teardown always (`down -v --remove-orphans` for `duovita-drill` only, temp dirs removed): no
+  drill containers, volumes or networks remain and the dev stack is still healthy.
+
+What it does NOT prove: public ACME issuance, real VM provisioning, the offsite pgBackRest
+restore, Ansible or OpenTofu execution, and the absolute capacity of a 4 vCPU/6 GB VPS when the
+Docker host is larger (`host.txt` records the host; only the per-container limits are enforced).
+
+Run locally (Git Bash on Windows or any Linux shell; the images must exist locally):
+
+```bash
+bash scripts/ops/ci-docker-build.sh          # builds duovita-{api,worker,migrations,caddy}:ci
+bash scripts/ops/prod-drill.sh               # about 2 minutes; exit 0 = PROD DRILL PASS
+```
+
+The drill reads Compose `config --format json` through `json_get` (jq, then python3, then node) and
+runs a parser self-test before anything is deployed, so a broken parser fails closed. The local
+evidence below was produced on Windows with a user-local jq 1.7.1 on `PATH` (logged as
+`JSON parser: jq`); the Linux runner path of the script (Caddy data/config directories owned by
+uid 10001 with mode 0751, `sudo -n` copy of the drill root CA for the unprivileged health-check
+curl, `sudo -n rm -rf` fallback in teardown, k6 `--user "$(id -u):$(id -g)"`) was verified by
+reading only — the CI `prod-drill` run is the proof.
+
+**CI flow (FR-005: immutable images without a registry; owner decision 2026-12-20).** The
+`docker-build` job builds the five fixed `:ci` tags, runs every Trivy scan and only afterwards exports
+them with `scripts/ops/ci-docker-export.sh`: one `docker save | gzip` tarball per image plus
+`SHA256SUMS` (verified with `sha256sum -c`) and `images.lock.json` (tag, image ID, repo digests,
+tarball, sha256, size, source revision, Docker engine/os/arch, archive format) under `build/images/`,
+uploaded as the `duovita-images-<commit sha>` artifact (30 days). A failed scan never publishes
+images because the export step has no `if: always()`. The `prod-drill` job (`needs: docker-build`,
+ubuntu-latest, `timeout-minutes: 30`) downloads that artifact, runs `sha256sum -c`, loads only the
+tarballs listed in `SHA256SUMS` (`gunzip -c <tarball> | docker load`), asserts the five `:ci` tags
+exist and that every loaded image ID equals the `imageId` recorded in `images.lock.json` (jq), then
+runs `scripts/ops/prod-drill.sh` without rebuilding anything; its evidence is uploaded as `prod-drill`
+(14 days, `if: always()`). `ci-summary` requires `prod-drill` to succeed (only `native-ios` may be
+skipped). The CI job itself is NOT VERIFIED until the workflow has run on the committed revision.
+
+**Transferring images to a host.** Download the `duovita-images-<sha>` artifact, then on the host:
+
+```bash
+sha256sum -c SHA256SUMS                                   # every tarball must print OK
+for f in *.tar.gz; do gunzip -c "$f" | docker load; done   # "Loaded image: duovita-<name>:ci"
+docker image inspect --format '{{.Id}}' duovita-caddy:ci   # must equal images.lock.json imageId
+```
+
+Reference the immutable tag in `.env.prod` (`API_IMAGE`, `WORKER_IMAGE`, `MIGRATIONS_IMAGE`,
+`CADDY_IMAGE`) and deploy with the procedure above plus `IMAGES_LOCK=images.lock.json` so that
+`deploy.sh` refuses any image whose local ID differs from the recorded `imageId`;
+`PULL_POLICY=missing` leaves locally loaded images untouched. A fresh lock also carries the pinned
+PostgreSQL entry (`tarball: null`, `digestSource: "pulled"`), so it covers all five image variables;
+`digestSource` labels every digest list honestly (`local` = mirrors the local image ID, `pulled` =
+registry pull by that digest, `registry` = real registry digests, `none` = no digests). The
+`localRepoDigests` entries in the
+lock are not pullable digests: under the containerd image store they merely mirror the local image
+ID because no registry exists, so never paste them into `.env.prod`. `images.lock.json` records the
+archive format per image: Docker Engine 25+ with the containerd image store (Docker Desktop 29
+locally) emits **OCI layout** archives (`oci-layout` + `index.json`, plus a compatibility
+`manifest.json`), and loading those needs **Docker Engine 25 or newer**; the legacy Docker archive
+(`manifest.json` without `oci-layout`) loads everywhere. Cross-engine load compatibility (older
+engines, Podman) is NOT VERIFIED — check `archiveFormat` before transferring to an older host.
+
+**Internal-CA substitution.** Production issues public certificates through ACME, which cannot
+happen on a disposable host. The drill derives its Caddyfile from `infra/Caddyfile.prod` at run
+time with exactly one change — `tls internal` is inserted as the first directive of the site
+block (verified with `diff`: one line added, none removed, plus `caddy validate`); the derived file
+is mounted in place of the production file through a Compose override passed to `deploy.sh` via
+`COMPOSE_OVERRIDE`. Everything else (headers, routing, hardening) is the production file. Caddy's
+root CA is exported from the data directory (`caddy/pki/authorities/local/root.crt`) and used by
+curl (`--cacert`) and k6 (`SSL_CERT_FILE`). On Windows the Git Bash curl is a Schannel build that
+cannot check the revocation of the internal leaf, so the drill adds `--ssl-no-revoke` there; chain
+and host name verification stay strict (the negative check proves it).
+
+Artifacts: `deploy.log`, `compose-ps.txt`, `container-limits.txt`, `ports.txt`, `https-checks.txt` plus response
+bodies/headers, `caddy-root-ca.pem`, `Caddyfile.drill` + `Caddyfile.diff`, `backup/` (encrypted
+dump + `.sha256`), `db-counts-*.txt`, `docker-stats.csv` + `docker-stats-peaks.txt`,
+`k6/k6.log` + `k6/k6-summary.json`, `host.txt`, `drill.env` (synthetic values only).
+
+### API data-protection keys (session cookies)
+
+The API's synthetic cookie authentication (`src/DuoVita.Api/Auth/CookieAuthenticationSetup.cs`) is
+protected with ASP.NET Core DataProtection. By default the key ring lives under `HOME`
+(`~/.aspnet/DataProtection-Keys`); with a read-only root and a tmpfs `/home/app` it died with the
+container, so after `docker compose restart api` every existing cookie session returned 401
+(reproduced 2026-12-19 20:01 MSK). Both Compose files now set `DataProtection__KeyDirectory=/keys`
+(config `DataProtection:KeyDirectory`, application name `DuoVita`) and mount the named volume
+`api-keys` at `/keys` (`duovita-dev_api-keys` / `duovita_api-keys`). Only the API consumes
+DataProtection: `src/DuoVita.Worker` and `src/DuoVita.Infrastructure` contain no DataProtection or
+authentication usage, so the worker gets no key volume.
+
+- **Not part of pgBackRest.** pgBackRest backs up PostgreSQL only. Losing the key ring is no data
+  loss: existing cookies can no longer be decrypted, every client gets 401 and must log in again.
+- **Must survive deploy/rollback.** `deploy.sh` (`compose up -d --wait`) and `rollback.sh`
+  (`compose up -d --force-recreate`) recreate containers, not volumes, so the same `api-keys` volume
+  is reused. Never run `docker compose down -v` or `docker volume rm` in production.
+  (`scripts/ops/openapi-drift.sh` runs `down -v` only against the synthetic dev stack it started.)
+- **Ownership.** Docker copies the image's `/keys` ownership (`src/DuoVita.Api/Dockerfile`:
+  `mkdir -p /keys && chown $APP_UID:$APP_UID /keys`, 1654 in .NET 10) into the new named volume;
+  verified locally: `/keys` is `1654:1654` and the key file is written by `app`. If `API_UID`/`API_GID`
+  differ from the image's `APP_UID`, the API cannot persist keys — keep them equal, or use a bind
+  mount instead: `install -d -o <API_UID> -g <API_GID> -m 0700 /var/lib/duovita/api-keys` and mount
+  it at `/keys` (bind mounts get no image-provided ownership). Bind-mount variant: NOT VERIFIED.
+- **Backup.** Key files are secrets (they decrypt/forge session cookies). Back them up only to the
+  same encrypted, access-controlled location as other secrets, e.g.
+  `docker run --rm -v duovita_api-keys:/keys:ro -v "$PWD":/backup alpine tar -C /keys -czf /backup/api-keys.tgz .`
+  A backup avoids forced re-login after a host rebuild; it is not required for data recovery.
+  Restore: stop `api`, create the volume, extract with `API_UID:API_GID` as owner, start `api`.
+  Backup/restore of the keys: NOT VERIFIED.
+- **Single host only.** Sharing one key ring between several API hosts is not implemented (no shared
+  repository or key encryption); NOT VERIFIED. Compose runs one API container.
+
+Runtime proof (synthetic dev, 2026-12-19 20:14 MSK): `POST /api/auth/login` 204 → `/api/auth/me` 200
+→ `docker compose restart api` → `/api/auth/me` with the same cookie jar 200; the same
+`key-*.xml` stayed in `/keys`. See Evidence.
+
+## Backup and restore
+
+See `infra/backup/README.md`. Production uses pgBackRest with WAL archiving to an independent,
+encrypted S3-compatible repository; the passphrase and keys live in a secret manager. The local
+`scripts/ops/restore-drill.sh` verifies logical dump/encrypt/decrypt/restore with synthetic data.
+The pgBackRest/offsite restore itself is not verified yet.
+
+## Provider and provisioning
+
+The provider is not selected. `infra/tofu` defines the adapter interface and a placeholder; no
+provider block, credentials or resources are fabricated. After a legal/region/provider decision,
+implement `infra/tofu/providers/<provider>.tf` and apply only with human approval. Provision the
+host with `infra/ansible/playbook.yml` (SSH, ufw, unattended-upgrades, Docker, fail2ban). The
+playbook fails fast when `duovita_allowed_ssh_cidrs` is empty; there is no allow-SSH-from-anywhere
+fallback.
+
+## CI
+
+`.github/workflows/ci.yml` runs: agent catalog (`scripts/check-agents.py`), .NET build + test
+(with Docker for Testcontainers), web install/typecheck/test/build, Playwright e2e (chromium,
+firefox), OpenAPI drift (regenerate + normalized diff against `contracts/openapi.json`), Docker
+build (no push) + Trivy image scans, Compose smoke, k6 smoke, and security jobs: Trivy filesystem
+vulnerability scan of the lockfiles gating HIGH,CRITICAL, Trivy secrets/misconfig gating
+HIGH,CRITICAL (`exit-code: 1`). Every
+`actions/checkout` uses `persist-credentials: false`; `aquasecurity/trivy-action` is pinned to
+commit `ed142fd0673e97e23eac54620cfb913e5ce36c25` (v0.36.0); the API image gets an SPDX SBOM
+artifact. No secrets are used. Image gates (api, worker, landing, hardened Caddy, migrations) scan
+`--scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1`.
+
+**CodeQL was removed:** GitHub Advanced Security/code scanning is unavailable for this
+repository, so CodeQL cannot run; this is an explicit risk acceptance, not a silent removal.
+
+**`actions/dependency-review-action` was removed for the same reason** (it requires Advanced
+Security and the Dependency graph): its replacement gate is the Trivy filesystem vulnerability
+scan of `Directory.Packages.props` and `pnpm-lock.yaml` at HIGH,CRITICAL with `ignore-unfixed`.
+Accepted coverage gaps: NuGet *transitive* packages are not resolved by that scan (no
+`packages.lock.json`, no transitive pinning), and vulnerabilities without a fix are not gated.
+Non-Trivy actions use major tags; full SHA pinning and SLSA provenance are follow-ups. These
+acceptances are recorded by the implementing agent and need tech-lead acknowledgement before a
+production release. Trivy (image + filesystem + secrets/misconfig) remains the vulnerability gate.
+
+Playwright e2e on this workstation is reported by the frontend/QA slice as 30 passed / 4 skipped
+plus a 4/4 live smoke; the infra slice did not execute it. GitHub Actions has not run on this
+revision: the workflow is validated with `actionlint` (exit 0) and its new steps were executed
+locally (`ci-docker-export.sh`, image round trip, `prod-drill.sh`), which does not prove the
+workflow graph, runners or artifacts — the CI run is the proof.
+
+## Metrics and alerts
+
+See `infra/monitoring/README.md`: `/health` is liveness, `/api/health/ready` is readiness
+(database + Orleans), and a remote Prometheus scrape config plus alert examples are provided.
+Because the production candidate sets `AllowedHosts=${DUOVITA_DOMAIN}`, any future `/metrics`
+scrape must send that Host (not `127.0.0.1`); the example config tunnels to 127.0.0.1 and is
+NOT VERIFIED until the backend exposes `/metrics`.
+The backend `/metrics` or OTLP exporter is **NOT VERIFIED** in this slice (owner: backend); no
+self-hosted observability stack runs on the small VPS.
+
+## NOT VERIFIED / blockers
+
+- No Linux VM, cloud provider, DNS, domain, ACME account or production secrets exist.
+- `compose.prod.yaml` has been brought up only through the disposable production-profile drill
+  (`scripts/ops/prod-drill.sh`, local Docker Desktop, 2026-12-20: deploy, strict HTTPS, synthetic
+  application data, backup + restore and load PASS, latest run 110 s with jq and `IMAGES_LOCK`); it has
+  never run on a real VM/host. The CI `prod-drill` job (disposable ubuntu-latest VM, AS-12 evidence)
+  is wired but NOT VERIFIED until it runs post-commit; the Linux runner branches of the drill are
+  verified by reading only and that run is their proof. The CI job compares the loaded tarball image
+  IDs itself and does not pass `IMAGES_LOCK` to the drill (the postgres image ID recorded on the build
+  runner is only known to equal the one on the drill runner once CI has run); the local drill run did
+  pass the lock.
+- `compose.prod.yaml` `migrate` sets `command:` on an image that has an ENTRYPOINT, so the container
+  actually runs `dotnet DuoVita.Migrations.dll sh -c "dotnet DuoVita.Migrations.dll"`. It works
+  because the migrations entry point ignores its arguments (drill: `migrate` exited 0), but
+  `MIGRATIONS_COMMAND` does not really replace the command line. Clarification item for the backend
+  runbook (not changed in this slice): either the image keeps ignoring arguments, or the service must
+  use `entrypoint: ["sh", "-c", "${MIGRATIONS_COMMAND}"]`.
+- Cross-engine load compatibility of the exported OCI-layout image archives (Docker Engine < 25,
+  Podman) is NOT VERIFIED; see "Transferring images to a host".
+- Public TLS issuance and HTTP/3 were not tested with a real domain.
+- pgBackRest/WAL offsite backup and restore were not executed against a real provider.
+- The Ansible playbook was not executed against a host (YAML parsed; Ansible not installed).
+- OpenTofu provider is not selected; no plan/apply was run (OpenTofu not installed).
+- iOS and Android builds/device runs are not verified in this slice (mobile slices own execution).
+- Playwright e2e was not run by the infra slice (frontend/QA reports 30 passed / 4 skipped and a
+  4/4 live smoke on this workstation).
+- GitHub Actions was not executed; the workflow is validated locally for YAML/structure only.
+- Backend `/metrics` or OTLP exporter is not implemented/verified (owner: backend).
+- `src/**/Dockerfiles` use mutable .NET base tags (`sdk:10.0`, `aspnet:10.0`); digest pinning is
+  backend-owned. `apps/landing/Dockerfile` is digest-pinned.
+- NuGet lock-file gap: no `packages.lock.json`, no `RestorePackagesWithLockFile`/`RestoreLockedMode`
+  (backend owner).
+- Non-Trivy actions use major tags; residual risk accepted.
+- The production landing vhost (deployed separately) must apply the same error routing:
+  `handle_errors { @en path /en/*; rewrite @en /en/404.html; rewrite * /404.html; file_server }`.
+- Silo port exposure remains possible from Caddy through the shared frontend network (Docker
+  networks cannot filter ports); Orleans connection filtering/token auth is a follow-up.
+- Backup age/metrics alerting is documented but not deployed.
+- DataProtection key backup/restore, the bind-mount variant and multi-host key sharing are NOT
+  VERIFIED (see "API data-protection keys").
+
+## Evidence (local, 2026-12-19)
+
+| Command | Result |
+|---|---|
+| `docker compose config` (dev, `api-keys` volume + `DataProtection__KeyDirectory=/keys` added, 20:10 MSK) | PASS, exit 0; `config --volumes` → `pgdata`, `api-keys` |
+| `docker compose -f compose.prod.yaml --env-file infra/env.prod.example config` (same change) | PASS, exit 0 (`-q` and full); `config --volumes` → `pgdata`, `api-keys` |
+| `caddy validate` dev + prod via `caddy:2.10.2-alpine` (synthetic `DUOVITA_DOMAIN`) | PASS: `Valid configuration`, exit 0 (pre-existing `caddy fmt` warning only) |
+| `docker compose build api` (current sources incl. backend DataProtection change) | PASS, exit 0; `/keys` created and chowned 1654:1654 |
+| `docker compose build web` | PASS: landing image with digest-pinned bases and RU/EN 404 routing |
+| Trivy gate on `duovita-landing:ci` (base `caddy:2.11.9-alpine@sha256:003a9780...`, `apk upgrade --no-cache`, Caddy v2.11.9 rebuilt with pinned `caddy:2.11.9-builder-alpine@sha256:9b3b78b3...` / Go 1.27.5 and pinned `--replace` x/net v0.64.0 + klauspost/compress v1.20.2) | Exit 0: 76 (HIGH 72, CRITICAL 4) → 0; Alpine packages 0, gobinary 0; image 83 MB → 173 MB |
+| `dotnet build DuoVita.slnx -c Release` | PASS: 0 warnings, 0 errors |
+| `docker compose up --build -d` (db/api/worker/web) | PASS, exit 0: all four services healthy from current sources |
+| `docker compose up -d --wait api` (recreate with `duovita-dev_api-keys`) | PASS: `duovita-dev_api-keys` created, api healthy; log `Data Protection keys are persisted to /keys for application DuoVita` |
+| `/keys` in api container | `drwxr-xr-x app app` (1654:1654) with `key-*.xml` owned by `app` |
+| login → `restart api` → `/api/auth/me` (same cookie jar) | PASS: 204 → 200 → restart (healthy ~9 s) → 200; same `key-*.xml` kept; no-cookie control 401 |
+| `docker compose ps` | db/api/worker/web all `Up (healthy)` |
+| `docker compose logs worker` + restart count | PASS: `Connected to endpoint S172.18.0.2:30000:0`, `RestartCount=0`; outbox polling (`FOR UPDATE SKIP LOCKED`) with no errors after the API recreate |
+| Worker healthcheck positive/negative proofs | PASS: check exits 0 while a dotnet process hosts `DuoVita.Worker.dll`; exits 1 with a non-existent pattern; exits 1 for the shell's own cmdline pattern (comm=sh excluded); `docker compose ps` worker healthy |
+| `/health`, `/api/health`, `/api/health/live`, `/api/health/ready` | 200 each |
+| `/` and `/en/` | 200 each |
+| `curl -i /no-such-page` | HTTP 404, 4093 bytes, RU page, "Страница не найдена" + adults-only notice present |
+| `curl -i /en/no-such-page` | HTTP 404, 3448 bytes, EN page, "Adults only" present |
+| Landing image build + `/` | PASS: Astro HTML contains `Только для совершеннолетних`; `/api/health` 200; `/health` 200 |
+| Dev OpenAPI routes | PASS: `/swagger/v1/swagger.json` 200, `/openapi/v1.json` 200 (prod keeps them internal) |
+| Caddy `/api/*` prefix preservation (path-echo stub) | PASS: `/api/catalog` → `/api/catalog`, `/api/auth/login` → `/api/auth/login` |
+| `.dockerignore` context check | PASS: root props + `src/**` present; `.git`, `node_modules`, `bin/obj`, `dist` excluded |
+| `bash scripts/ops/restore-drill.sh` | PASS: `rows=3 total_cents=425`, `RESTORE DRILL PASS` |
+| k6 full profile against real API through Caddy | PASS: 1871 iterations, 0 failed, `http_req_failed=0`, p(95) 14.53 ms, checks 100%, exit 0 |
+| `OPENAPI_EXPORT_COMMAND="docker compose exec -T web wget -qO- http://api:8080/openapi/v1.json" bash scripts/ops/openapi-drift.sh` | PASS: `OpenAPI drift check: PASS`, exit 0 |
+| OpenAPI drift with security comparison (securitySchemes + global/per-operation security) | PASS: `OpenAPI drift check: PASS`; negative proof: temp contract copy without global security → FAIL |
+| `python scripts/check-agents.py` | PASS: `Validated 20 agent profiles (static only)` |
+| Production Compose assertions (JSON config) | PASS: internal `backend`/`silo` networks, no DB ports, non-root users, read-only API, no-new-privileges, `/api/health/ready` healthcheck, worker `/proc` healthcheck |
+| YAML/JSON parse (ci.yml, `compose.yaml`, `compose.prod.yaml`, dependabot, Ansible, alerts) | PASS (PyYAML + JSON parsers) |
+| `deploy.sh` without `APPROVAL=yes` | PASS: refused |
+| `deploy.sh` with `API_IMAGE=...:latest` | PASS: rejected floating tag |
+| `deploy.sh` with `APPROVAL=yes` (synthetic dev stack) | PASS: `DEPLOY PASS`, api/worker healthy |
+| `rollback.sh` without `APPROVAL=yes` | PASS: refused |
+| `rollback.sh` with `APPROVAL=yes` + `ROLLBACK_SERVICES="api worker web"` (synthetic) | PASS: `ROLLBACK PASS`, api/worker healthy |
+| `bash -n scripts/ops/*.sh` (6 scripts, none modified in this slice) | PASS, exit 0 each |
+| `git diff --check` (infra files) | PASS, exit 0 |
+| `bash scripts/ops/prod-drill.sh` (local Docker Desktop 29.9.2, Docker VM 8 vCPU / 32 GB, 2026-12-20 14:49 MSK; six consecutive re-runs, last one recorded) | PASS, exit 0 in 113 s: `DEPLOY PASS` (deploy.sh 26 s); api/worker/caddy/db healthy, migrate exited 0; limits 1280M/1792M/768M/128M and uids 70/1654/1654/10001 confirmed by `docker inspect`; strict TLS 200 ×4 over HTTP/1.1, anonymous `/api/worlds` 401, HTTP→HTTPS 308, no-CA curl exit 60; backup `duovita-…dump.enc` 36 KB with checksum OK, restore identical counts for 13 public tables (32 rows); k6 full 1851 iterations, 0 failed, p(95) 18.7 ms via host-gateway; memory peaks api 142.5 / worker 83.4 / db 52.4 / caddy 17.6 MiB = 295.8 MiB (Compose limits 4352 MiB, target 6144 MiB); no restarts/OOM; teardown clean, `duovita-dev` still 200 |
+| `docker compose ... pull --policy always --dry-run` against the local `duovita-caddy:ci` (defect proof, 2026-12-20) | FAIL as documented: `denied: requested access to the resource is denied` — `--policy always` ignores the service-level `pull_policy: never`, so the old `deploy.sh` could not deploy `docker load`-transferred images; `deploy.sh` now uses `PULL_POLICY` (default `missing`, verified by the drill: all images "Skipped Image is already present locally") |
+| `bash scripts/ops/ci-docker-export.sh` (local Docker Desktop 29.9.2, containerd image store, 2026-12-20 14:59 MSK) | PASS, exit 0 in 44 s: 5 tarballs under `build/images/` (api 110,623,017 B; worker 110,237,108 B; migrations 96,944,176 B; landing 46,554,511 B; caddy 46,542,625 B), all `archiveFormat=oci-layout` (`oci-layout` + `index.json` + compatibility `manifest.json`), `gzip -t` OK, `sha256sum -c SHA256SUMS` 5/5 OK, `images.lock.json` validated; a second run produced byte-identical tarballs (same sha256) |
+| Round trip: `docker rmi duovita-caddy:ci` → `gunzip -c build/images/duovita-caddy-ci.tar.gz \| docker load` | PASS: `Loaded image: duovita-caddy:ci`; loaded image id `sha256:451d1efd7a15…` equals the `images.lock.json` imageId; `build/images/` deleted afterwards |
+| `docker run --rm -v "$PWD:/repo" rhysd/actionlint:latest -color /repo/.github/workflows/ci.yml` (export step, `prod-drill` job, `ci-summary.needs`) | PASS, exit 0 (a draft with a lost shell line continuation was rejected with shellcheck SC1061/SC1072 and fixed before recording) |
+| `deploy.sh` guards and `IMAGES_LOCK` matcher (2026-12-20 16:14 MSK; a `docker` shim on PATH intercepted `compose up`, nothing was started) | PASS 12/12. Refused with exit 1 before any container: `HEALTH_CURL_ARGS=-k`, `-kfsS`, `--config /tmp/curlrc`, `--proxy http://127.0.0.1:1`, `HEALTH_URL=http://...`, `AUTH_ALLOW_SYNTHETIC_AUTH=True` without `DRILL_SYNTHETIC_AUTH=yes`, lock with a wrong `imageId` ("refusing to deploy a different image"), lock without the caddy entry ("has no entry"), `HEALTH_CURL_ARGS` set inside the env file. Accepted (reached `compose up` with 5 x "image ID matches"): the fresh 6-entry lock, a lock whose PostgreSQL entry has only the tag `postgres:17.12-alpine` (digest-suffix match over repoDigests), and `CADDY_IMAGE=sha256:535c7ec1...` (imageId match); 0 `duovita-locktest` containers afterwards |
+| `bash scripts/ops/ci-docker-export.sh` re-run with the PostgreSQL lock entry (2026-12-20 16:10 MSK) | PASS, exit 0: 5 tarballs unchanged in size and sha256, `sha256sum -c` 5/5 OK; `images.lock.json` now has 6 entries: five with `digestSource: local` plus `postgres:17.12-alpine@sha256:84962f84...` with `tarball: null`, `digestSource: pulled`, `repoDigests: ["postgres@sha256:84962f84..."]`, imageId equal to the manifest digest (containerd image store); `build/images/` deleted afterwards |
+| `IMAGES_LOCK=build/images/images.lock.json bash scripts/ops/prod-drill.sh` with jq 1.7.1 on PATH (2026-12-20 16:17 MSK) | PASS, exit 0 in 110 s: `deploy.sh` verified all five local image IDs against the lock before `DEPLOY PASS` (28 s); production default `false` asserted; strict TLS 200 x4, anonymous 401, HTTP->HTTPS 308; purchase `fb225b94-f54d-4215-aadc-b1aacc94e109` confirmed by bob (Worlds 1 / Purchases 1 / OutboxEvents 2); backup `duovita-20261220T131814Z.dump.enc` checksum OK; restore identical for 13 tables / 38 rows and the purchase confirmed; k6 1909 iterations, 0 failed, p(95) 6.9 ms via `duovita-drill_frontend`; 28 stats samples, memory peaks 298.73 MiB (limits 4352 MiB, target 6144 MiB); teardown clean, `duovita-dev` still 200 |

@@ -1,0 +1,40 @@
+# Example Prometheus configuration for a REMOTE Prometheus that reaches DuoVita through local
+# tunnels: the targets below are 127.0.0.1 on the Prometheus host (forward them with an SSH
+# tunnel or a reverse proxy). No Prometheus is deployed on the small VPS. The backend must
+# expose /metrics (or an OTLP exporter endpoint); until then this is NOT VERIFIED and owned
+# by the backend slice.
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+
+rule_files:
+  - alerts.example.yml
+
+scrape_configs:
+  - job_name: duovita-api
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["127.0.0.1:8080"]
+        labels:
+          service: duovita-api
+
+  - job_name: duovita-node
+    static_configs:
+      - targets: ["127.0.0.1:9100"]
+        labels:
+          service: duovita-node
+
+  - job_name: duovita-health
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    static_configs:
+      - targets:
+          - https://duovita.example.com/api/health/ready
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: 127.0.0.1:9115

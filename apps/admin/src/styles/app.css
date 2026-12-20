@@ -1,0 +1,36 @@
+@import "tailwindcss";
+@import "@duovita/ui/styles/tokens.css";
+@source "../../../../packages/ui/src";
+
+:root {
+  font-family: var(--font-sans);
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background-color: var(--color-canvas);
+  color: var(--color-ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+#root {
+  display: flex;
+  min-height: 100vh;
+  flex-direction: column;
+}
+
+@supports (padding: max(0px)) {
+  body {
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+  }
+
+  header {
+    padding-top: env(safe-area-inset-top);
+  }
+
+  #root {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}

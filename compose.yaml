@@ -1,11 +1,15 @@
-# Synthetic smoke scaffold only; no public deployment.
+# Local synthetic smoke stack only. Loopback-only, synthetic data, no public deployment.
+# Production candidate: compose.prod.yaml (see infra/README.md). Never use this file for real data.
+name: duovita-dev
+
 services:
   db:
-    image: postgres:17-alpine
+    image: postgres:17.12-alpine
+    user: "70:70"
     environment:
       POSTGRES_DB: duovita
       POSTGRES_USER: duovita
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set local password in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (copy .env.example)}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -13,22 +17,138 @@ services:
       interval: 5s
       timeout: 3s
       retries: 12
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /run/postgresql:size=16m,noexec,nosuid
+      - /tmp:size=32m,noexec,nosuid
+    networks:
+      - backend
+
   api:
-    build: ./src/DuoVita.Api
+    build:
+      # Multi-project .NET build: Directory.Build.props/Directory.Packages.props live at the repo root.
+      context: .
+      dockerfile: src/DuoVita.Api/Dockerfile
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      DOTNET_ENVIRONMENT: Development
+      ASPNETCORE_HTTP_PORTS: "8080"
+      # Silo must advertise the service hostname so the worker resolves api:30000 via Docker DNS.
+      Orleans__SiloPort: "11111"
+      Orleans__GatewayPort: "30000"
+      Orleans__AdvertisedHost: "api"
+      # DataProtection key ring (auth cookies) lives in the api-keys volume, not the tmpfs HOME,
+      # so `docker compose restart api` keeps existing cookie sessions valid.
+      DataProtection__KeyDirectory: /keys
+      ConnectionStrings__Dating: Host=db;Database=duovita;Username=duovita;Password=${POSTGRES_PASSWORD}
+    volumes:
+      - api-keys:/keys
     depends_on:
       db:
         condition: service_healthy
+    healthcheck:
+      # Readiness: database + Orleans. The .NET base image has no curl/wget; bash /dev/tcp is used.
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080 && printf \"GET /api/health/ready HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q \"HTTP/1.[01] 200\" <&3'"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid
+      - /home/app:size=32m,noexec,nosuid
+    networks:
+      - backend
+      - frontend
+
+  worker:
+    build:
+      # Multi-project .NET build: root Directory.Build.props/Directory.Packages.props are required.
+      context: .
+      dockerfile: src/DuoVita.Worker/Dockerfile
     environment:
-      ASPNETCORE_HTTP_PORTS: 8080
+      ASPNETCORE_ENVIRONMENT: Development
+      DOTNET_ENVIRONMENT: Development
       ConnectionStrings__Dating: Host=db;Database=duovita;Username=duovita;Password=${POSTGRES_PASSWORD}
+    depends_on:
+      db:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+    # Same process shape as compose.prod.yaml: docker-init as PID 1 reaps the dotnet child.
+    init: true
+    # The worker is a non-HTTP host; this is a process-liveness check, not a readiness probe.
+    # It succeeds only when a running dotnet process hosts DuoVita.Worker.dll: the cmdline must
+    # contain the assembly AND the process comm must be dotnet. The healthcheck shell (comm=sh)
+    # and its grep child (comm=grep) never match, so the check cannot pass tautologically; it
+    # also works with init: true (PID 1 is docker-init).
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'for p in /proc/[0-9]*; do grep -aq DuoVita.Worker.dll "$$p/cmdline" 2>/dev/null && [ "$$(cat "$$p/comm" 2>/dev/null)" = dotnet ] && exit 0; done; exit 1'
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid
+      - /home/app:size=32m,noexec,nosuid
+    networks:
+      # backend reaches the DB; frontend provides egress for provider calls.
+      - backend
+      - frontend
+
   web:
-    image: caddy:2-alpine
+    build:
+      # Multi-stage image: pnpm workspace build of apps/landing, then Caddy serves dist.
+      context: .
+      dockerfile: apps/landing/Dockerfile
     ports:
       - "127.0.0.1:8080:80"
-    volumes:
-      - ./infra/Caddyfile:/etc/caddy/Caddyfile:ro
-      - ./apps/landing:/srv:ro
     depends_on:
-      - api
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+    user: "10001:10001"
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /data:size=16m,noexec,nosuid
+      - /config:size=16m,noexec,nosuid
+      - /tmp:size=16m,noexec,nosuid
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/health >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    networks:
+      - frontend
+
+networks:
+  backend:
+    internal: true
+  frontend:
+
 volumes:
   pgdata:
+  # API DataProtection key ring (DataProtection__KeyDirectory=/keys). Synthetic dev only; `down -v` deletes it.
+  api-keys:

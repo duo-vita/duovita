@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+	<RootNamespace>DuoVita.Domain</RootNamespace>
+	<AssemblyName>DuoVita.Domain</AssemblyName>
+	<Description>Framework-independent domain model: world, purchases, invariants, version and idempotency.</Description>
+  </PropertyGroup>
+</Project>

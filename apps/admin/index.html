@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ru" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#8a5a44" />
+    <meta
+      name="description"
+      content="DuoVita admin console — read-only synthetic worlds and purchases. Консоль только для чтения: синтетические миры и покупки."
+    />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>DuoVita Admin</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <noscript>DuoVita Admin requires JavaScript. Для работы консоли нужен JavaScript.</noscript>
+    <script>
+      try {
+        if (localStorage.getItem('duovita.admin.theme') === 'dark') {
+          document.documentElement.setAttribute('data-theme', 'dark');
+        }
+      } catch (error) {}
+    </script>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

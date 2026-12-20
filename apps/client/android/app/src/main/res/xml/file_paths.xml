@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  FileProvider roots for ${applicationId}.fileprovider (declared in AndroidManifest.xml).
+  Narrowed to exactly what Capacitor core needs: BridgeWebChromeClient writes camera captures for
+  <input type="file"> to getExternalFilesDir(DIRECTORY_PICTURES) and shares them via this provider.
+  No external-storage roots and no whole-cache-root exposure. Native build: NOT VERIFIED here (no JDK/SDK).
+-->
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+	<external-files-path name="webview_capture" path="Pictures/" />
+</paths>

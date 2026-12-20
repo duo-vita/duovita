@@ -1,0 +1,26 @@
+# Provider adapter contract — no provider is implemented yet.
+#
+# A provider implementation MUST provide:
+#   - provider block with credentials from env/secret manager (no secrets in Git)
+#   - Ubuntu LTS compute instance in the 4 vCPU / 6 GB class
+#   - firewall/security group: SSH restricted to var.allowed_ssh_cidrs, 80/tcp, 443/tcp, 443/udp
+#   - DNS record for var.domain
+#   - outputs: ipv4, ipv6, instance_id, provider_metadata
+#
+# Required collections/tools: OpenTofu >= 1.7. Remote state with encryption is mandatory.
+# Do not run `tofu apply` without explicit human approval.
+#
+# Placeholder example (commented, not a real provider):
+#
+# provider "<provider>" {
+#   region = var.region
+#   # credentials via environment variables or a secret manager
+# }
+#
+# resource "<provider>_compute_instance" "duovita" {
+#   name         = "duovita-${var.environment}"
+#   size         = var.instance_type
+#   image        = var.image
+#   ssh_keys     = [var.ssh_public_key]
+#   tags         = var.tags
+# }

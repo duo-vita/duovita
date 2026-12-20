@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.VisualStudio.JavaScript.Sdk">
+  <!-- DuoVita admin console. Solution Explorer wrapper only; the build itself is `pnpm`. -->
+  <PropertyGroup>
+	<StartupCommand>pnpm run dev</StartupCommand>
+	<TestCommand>pnpm run test</TestCommand>
+	<ProductionBuildCommand>pnpm run build</ProductionBuildCommand>
+	<PublishAssetsDirectory>$(MSBuildProjectDirectory)\dist</PublishAssetsDirectory>
+	<ShouldRunBuildScript>false</ShouldRunBuildScript>
+	<ShouldRunNpmInstall>false</ShouldRunNpmInstall>
+	<JavaScriptTestRoot>src</JavaScriptTestRoot>
+	<JavaScriptTestFramework>Vitest</JavaScriptTestFramework>
+  </PropertyGroup>
+  <ItemGroup>
+	<Content Include="src\**\*.*" />
+	<Content Include="public\**\*.*" />
+	<Content Include="*.json;*.ts;*.html;*.md" />
+	<None Remove="node_modules\**;dist\**;test-results\**;coverage\**" />
+  </ItemGroup>
+</Project>

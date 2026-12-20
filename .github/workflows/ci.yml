@@ -1,31 +1,564 @@
-name: Bootstrap CI
+name: CI
+
 on:
   push:
+    branches: [main, "feature/**"]
   pull_request:
+  workflow_dispatch:
+
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DOTNET_VERSION: "10.0.x"
+  NODE_VERSION: "26.13.0"
+  PNPM_VERSION: "10.34.10"
+  # Synthetic CI-only value; never a real credential.
+  POSTGRES_PASSWORD: ci-only-synthetic-not-a-secret
+
 jobs:
   agent-catalog:
+    name: Agent catalog
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - run: python3 scripts/check-agents.py
-      - run: python3 -m unittest discover -s scripts/tests -p 'test_*.py'
-      - run: python3 -m json.tool .mcp.json > /dev/null
-  smoke:
+        with:
+          persist-credentials: false
+      - name: Validate agent profiles
+        run: python3 scripts/check-agents.py
+      - name: Delivery helper unit tests and MCP catalog validation
+        run: |
+          python3 -m unittest discover -s scripts/tests -p 'test_*.py'
+          python3 -m json.tool .mcp.json > /dev/null
+
+  dotnet:
+    name: .NET build and tests
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '10.0.x'
-      - run: dotnet build DuoVita.slnx -c Release
-      - run: |
-          export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
-          echo "::add-mask::$POSTGRES_PASSWORD"
-          echo "POSTGRES_PASSWORD=$POSTGRES_PASSWORD" >> "$GITHUB_ENV"
-          docker compose up --build -d
-          curl --retry 20 --retry-delay 2 --retry-all-errors --fail http://localhost:8080/api/health
-          curl --fail http://localhost:8080/
-      - if: always()
-        run: docker compose down -v
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+      - name: Restore
+        run: dotnet restore DuoVita.slnx
+      - name: Build
+        run: dotnet build DuoVita.slnx -c Release --no-restore
+      - name: Test (Testcontainers uses the runner Docker daemon)
+        run: >-
+          dotnet test DuoVita.slnx -c Release --no-build
+          --logger "trx;LogFileName=dotnet.trx"
+          --results-directory ./test-results/dotnet
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dotnet-test-results
+          path: test-results/dotnet/
+          retention-days: 14
+
+  web:
+    name: Web typecheck, tests and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Typecheck
+        run: pnpm -r typecheck
+      - name: Unit tests
+        run: pnpm -r test
+      - name: Build
+        run: pnpm -r build
+      - name: Upload web build and test output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-artifacts
+          path: |
+            apps/*/dist
+            apps/*/coverage
+            packages/*/dist
+            test-results
+          retention-days: 14
+
+  e2e:
+    name: Playwright e2e (chromium, firefox)
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Start synthetic stack
+        run: docker compose up --build -d
+      - name: Wait for API health
+        run: >-
+          curl --retry 30 --retry-delay 2 --retry-all-errors --fail
+          http://127.0.0.1:8080/health
+      - name: Install Playwright browsers
+        run: pnpm --filter @duovita/client exec playwright install --with-deps chromium firefox
+      - name: Run e2e
+        env:
+          BASE_URL: http://127.0.0.1:8080
+          PLAYWRIGHT_BASE_URL: http://127.0.0.1:8080
+        run: pnpm e2e
+      - name: Live smoke against the synthetic stack (no route mocks)
+        env:
+          LIVE_SMOKE: "1"
+          VITE_API_PROXY_TARGET: http://127.0.0.1:8080
+        run: pnpm --filter @duovita/client exec playwright test e2e/live-api-smoke.spec.ts
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            playwright-report
+            test-results
+            apps/*/playwright-report
+            apps/*/test-results
+          retention-days: 14
+      - name: Save compose logs
+        if: always()
+        run: docker compose logs --no-color > compose-e2e.log
+      - name: Upload compose logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compose-e2e-logs
+          path: compose-e2e.log
+          retention-days: 14
+      - name: Tear down
+        if: always()
+        run: docker compose down -v --remove-orphans
+
+  openapi-drift:
+    name: OpenAPI drift
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Regenerate and diff OpenAPI
+        run: bash scripts/ops/openapi-drift.sh
+      - name: Upload OpenAPI diff artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: openapi-drift
+          path: |
+            build/openapi/generated.json
+            build/openapi/contract.normalized.json
+            build/openapi/generated.normalized.json
+            build/openapi/drift.diff
+          retention-days: 14
+
+  docker-build:
+    name: Docker image build and image scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v3
+      - name: Build every Dockerfile (no push)
+        run: bash scripts/ops/ci-docker-build.sh
+      - name: Trivy image scan (API)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: duovita-api:ci
+          scanners: vuln,secret
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          limit-severities-for-sarif: true
+          exit-code: "1"
+          format: sarif
+          output: trivy-api.sarif
+      - name: Upload API image SARIF
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-api-sarif
+          path: trivy-api.sarif
+          retention-days: 14
+      - name: Generate API image SBOM (SPDX)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: duovita-api:ci
+          format: spdx-json
+          output: sbom-api.spdx.json
+          exit-code: "0"
+      - name: Upload API SBOM
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom-api
+          path: sbom-api.spdx.json
+          retention-days: 14
+      - name: Trivy image scan (Worker, when present)
+        if: hashFiles('src/DuoVita.Worker/Dockerfile') != ''
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: duovita-worker:ci
+          scanners: vuln,secret
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          limit-severities-for-sarif: true
+          exit-code: "1"
+          format: sarif
+          output: trivy-worker.sarif
+      - name: Upload Worker image SARIF
+        if: always() && hashFiles('src/DuoVita.Worker/Dockerfile') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-worker-sarif
+          path: trivy-worker.sarif
+          retention-days: 14
+      - name: Trivy image scan (Landing/Caddy)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: duovita-landing:ci
+          scanners: vuln,secret
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          limit-severities-for-sarif: true
+          exit-code: "1"
+          format: sarif
+          output: trivy-landing.sarif
+      - name: Upload Landing image SARIF
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-landing-sarif
+          path: trivy-landing.sarif
+          retention-days: 14
+      - name: Trivy image scan (Migrations)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: duovita-migrations:ci
+          scanners: vuln,secret
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          limit-severities-for-sarif: true
+          exit-code: "1"
+          format: sarif
+          output: trivy-migrations.sarif
+      - name: Upload Migrations image SARIF
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-migrations-sarif
+          path: trivy-migrations.sarif
+          retention-days: 14
+      - name: Trivy image scan (hardened production Caddy, when present)
+        if: hashFiles('infra/caddy/Dockerfile') != ''
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: duovita-caddy:ci
+          scanners: vuln,secret
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          limit-severities-for-sarif: true
+          exit-code: "1"
+          format: sarif
+          output: trivy-caddy.sarif
+      - name: Upload Caddy image SARIF
+        if: always() && hashFiles('infra/caddy/Dockerfile') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-caddy-sarif
+          path: trivy-caddy.sarif
+          retention-days: 14
+      - name: Export immutable image artifacts (tarball + sha256 + image ID)
+        # Reached only when every Trivy scan above passed: a failed scan must not publish images.
+        # FR-005 immutable images = exported tarballs + sha256 + image ID (no registry).
+        run: bash scripts/ops/ci-docker-export.sh
+      - name: Upload immutable image artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: duovita-images-${{ github.sha }}
+          path: build/images/
+          retention-days: 30
+          if-no-files-found: error
+
+  compose-smoke:
+    name: Compose smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate Compose
+        run: docker compose config
+      - name: Up --build
+        run: docker compose up --build -d
+      - name: Health and landing
+        run: |
+          curl --retry 30 --retry-delay 2 --retry-all-errors --fail http://127.0.0.1:8080/health
+          curl --fail http://127.0.0.1:8080/
+          docker compose ps
+      - name: Save logs
+        if: always()
+        run: docker compose logs --no-color > compose-smoke.log
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compose-smoke-logs
+          path: compose-smoke.log
+          retention-days: 14
+      - name: Down -v
+        if: always()
+        run: docker compose down -v --remove-orphans
+
+  k6-smoke:
+    name: k6 smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Start synthetic stack
+        run: docker compose up --build -d
+      - name: Wait for API health
+        run: >-
+          curl --retry 30 --retry-delay 2 --retry-all-errors --fail
+          http://127.0.0.1:8080/health
+      - name: Run k6
+        run: |
+          mkdir -p test-results/k6
+          docker run --rm --network host \
+            -v "$PWD/tests/load/k6:/scripts:ro" \
+            -v "$PWD/test-results/k6:/results" \
+            -e BASE_URL=http://127.0.0.1:8080 \
+            -e SMOKE_PROFILE=full \
+            grafana/k6:1.0.0@sha256:f21270290d702cbf0a7d6ba5d7ed100b63bcb233b558b885ed787547b3488279 run --summary-export=/results/k6-summary.json /scripts/smoke.js
+      - name: Upload k6 summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: k6-smoke-summary
+          path: test-results/k6/
+          retention-days: 14
+      - name: Tear down
+        if: always()
+        run: docker compose down -v --remove-orphans
+
+  trivy:
+    name: Trivy filesystem and image supply-chain gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Trivy filesystem vulnerability scan of lockfiles (gate on HIGH,CRITICAL)
+        # Replaces actions/dependency-review-action, which needs GitHub Advanced Security and
+        # the Dependency graph that are not enabled for this repository (explicit risk
+        # acceptance, see infra/README.md). Lockfiles (Directory.Packages.props,
+        # pnpm-lock.yaml) are the dependency vulnerability gate.
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+      - name: Trivy secrets and misconfigurations (gate on HIGH,CRITICAL)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: secret,misconfig
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+
+  native-android:
+    name: Native Android build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Build web packages
+        run: pnpm -r build
+      - name: Sync Capacitor Android project
+        run: pnpm --filter @duovita/client exec cap sync android
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Assemble Debug APK (runner's preinstalled Android SDK; AGP may auto-download missing packages)
+        working-directory: apps/client/android
+        run: ./gradlew assembleDebug --no-daemon
+      - name: Upload Debug APK
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-debug-apk
+          path: apps/client/android/app/build/outputs/apk/debug/
+          retention-days: 14
+
+  native-ios:
+    name: Native iOS build (simulator)
+    # macOS minutes bill at 10x on the GitHub Free plan, so feature-branch pushes skip this job;
+    # it runs on pull_request, workflow_dispatch and pushes to main. ci-summary tolerates 'skipped' for it only.
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Build web packages
+        run: pnpm -r build
+      - name: Sync Capacitor iOS project (Swift Package Manager)
+        run: pnpm --filter @duovita/client exec cap sync ios
+      - name: Build simulator app (no code signing)
+        run: >-
+          xcodebuild -project apps/client/ios/App/App.xcodeproj -scheme App -configuration Debug
+          -sdk iphonesimulator -destination 'generic/platform=iOS Simulator'
+          -derivedDataPath apps/client/ios/build CODE_SIGNING_ALLOWED=NO build
+      - name: Upload xcodebuild logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-build-logs
+          path: apps/client/ios/build/Logs
+          retention-days: 14
+
+  prod-drill:
+    name: Production-profile drill (disposable VM)
+    # AS-12 evidence: deploy the exported immutable candidate images with the documented procedure on a
+    # disposable ubuntu-latest VM (4 vCPU) and verify HTTPS, health, backup restore and resource usage.
+    needs: docker-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download immutable image artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: duovita-images-${{ github.sha }}
+          path: build/images
+      - name: Verify checksums, load only the manifest-listed tarballs and compare image IDs
+        # Only tarballs listed in SHA256SUMS are loaded (never a stray *.tar.gz), and every loaded tag's
+        # image ID must equal the imageId recorded by scripts/ops/ci-docker-export.sh in images.lock.json.
+        # Lock entries without a tarball (the pinned PostgreSQL image, pulled by digest) are not loaded.
+        run: |
+          set -euo pipefail
+          cd build/images
+          sha256sum -c SHA256SUMS
+          test "$(jq '[.images[] | select(.tarball != null)] | length' images.lock.json)" -eq "$(wc -l < SHA256SUMS)"
+          mapfile -t tarballs < <(awk '{print $2}' SHA256SUMS)
+          for tarball in "${tarballs[@]}"; do
+            echo "==> docker load < $tarball"
+            gunzip -c "$tarball" | docker load
+          done
+          mapfile -t entries < <(jq -r '.images[] | select(.tarball != null) | "\(.tag) \(.imageId)"' images.lock.json)
+          for entry in "${entries[@]}"; do
+            read -r tag image_id <<< "$entry"
+            local_id="$(docker image inspect --format '{{.Id}}' "$tag")" || { echo "missing image $tag after docker load" >&2; exit 1; }
+            if [ "$local_id" != "$image_id" ]; then
+              echo "image ID mismatch for $tag: loaded $local_id != images.lock.json $image_id" >&2
+              exit 1
+            fi
+            echo "loaded $tag $local_id (matches images.lock.json)"
+          done
+          for tag in duovita-api:ci duovita-worker:ci duovita-migrations:ci duovita-landing:ci duovita-caddy:ci; do
+            if ! jq -e --arg tag "$tag" '.images[] | select(.tag == $tag)' images.lock.json > /dev/null; then
+              echo "$tag is missing from images.lock.json" >&2
+              exit 1
+            fi
+          done
+          cd ../..
+      - name: Production-profile drill (deploy, HTTPS, health, backup restore, resource usage)
+        # Deploys under project duovita-drill with the production Caddyfile (tls internal only), strict
+        # HTTPS, backup.sh + restore with row-count comparison, k6 full profile, teardown. Synthetic
+        # values only; the APPROVAL=yes inside the drill is not a production approval.
+        run: bash scripts/ops/prod-drill.sh
+      - name: Upload drill evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: prod-drill
+          path: test-results/prod-drill/
+          retention-days: 14
+          if-no-files-found: warn
+
+  ci-summary:
+    name: CI summary
+    if: always()
+    needs: [agent-catalog, dotnet, web, e2e, openapi-drift, docker-build, compose-smoke, k6-smoke, trivy, native-android, native-ios, prod-drill]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail unless every required job succeeded (only native-ios may be skipped)
+        # native-ios is skipped by its own if: on feature-branch pushes; every other job must succeed.
+        run: |
+          echo '${{ toJSON(needs) }}' | jq -e '
+            to_entries
+            | all(if .key == "native-ios" then (.value.result == "success" or .value.result == "skipped")
+                  else .value.result == "success" end)
+          ' > /dev/null

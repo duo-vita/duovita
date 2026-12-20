@@ -1,0 +1,96 @@
+/*
+ * DuoVita design tokens.
+ * Light theme is the default; `[data-theme="dark"]` overrides the same custom properties.
+ * Tailwind v4 utilities resolve to these variables, so theme switching needs no class swapping.
+ *
+ * Contrast notes (WCAG AA): in dark mode `--dv-brand` (#b06045) and `--dv-danger` (#c0392b)
+ * keep white text at >= 4.5:1, while `--dv-brand-ink` / `--dv-danger-ink` are the light text
+ * colors used on dark surfaces. Never use the background tokens as text in dark mode.
+ */
+@theme {
+  --color-canvas: var(--dv-canvas);
+  --color-surface: var(--dv-surface);
+  --color-surface-muted: var(--dv-surface-muted);
+  --color-ink: var(--dv-ink);
+  --color-ink-muted: var(--dv-ink-muted);
+  --color-line: var(--dv-line);
+  --color-brand: var(--dv-brand);
+  --color-brand-strong: var(--dv-brand-strong);
+  --color-brand-hover: var(--dv-brand-hover);
+  --color-brand-ink: var(--dv-brand-ink);
+  --color-brand-soft: var(--dv-brand-soft);
+  --color-accent: var(--dv-accent);
+  --color-accent-soft: var(--dv-accent-soft);
+  --color-danger: var(--dv-danger);
+  --color-danger-ink: var(--dv-danger-ink);
+  --color-danger-soft: var(--dv-danger-soft);
+  --color-success: var(--dv-success);
+  --color-success-soft: var(--dv-success-soft);
+  --color-focus: var(--dv-focus);
+
+  --font-sans: "Segoe UI", "Inter", ui-sans-serif, system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+
+  --radius-sm: 0.375rem;
+  --radius-md: 0.625rem;
+  --radius-lg: 1rem;
+  --radius-xl: 1.5rem;
+
+  --shadow-soft: 0 1px 2px rgb(42 33 24 / 0.06), 0 8px 24px -12px rgb(42 33 24 / 0.18);
+}
+
+:root {
+  color-scheme: light;
+  --dv-canvas: #faf7f2;
+  --dv-surface: #ffffff;
+  --dv-surface-muted: #f3ece4;
+  --dv-ink: #2a2118;
+  --dv-ink-muted: #6b5d52;
+  --dv-line: #e2d8cd;
+  --dv-brand: #8a5a44;
+  --dv-brand-strong: #6f4635;
+  --dv-brand-hover: #6f4635;
+  --dv-brand-ink: #6f4635;
+  --dv-brand-soft: #f6e9e1;
+  --dv-accent: #2f6f6a;
+  --dv-accent-soft: #e3f1ef;
+  --dv-danger: #a3352c;
+  --dv-danger-ink: #a3352c;
+  --dv-danger-soft: #fbeae7;
+  --dv-success: #2f6f4a;
+  --dv-success-soft: #e6f3ea;
+  --dv-focus: #2f6f6a;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --dv-canvas: #17130f;
+  --dv-surface: #211b16;
+  --dv-surface-muted: #2a221c;
+  --dv-ink: #f5eee6;
+  --dv-ink-muted: #b8a99b;
+  --dv-line: #3a2f27;
+  --dv-brand: #b06045;
+  --dv-brand-strong: #96503a;
+  --dv-brand-hover: #96503a;
+  --dv-brand-ink: #e0a184;
+  --dv-brand-soft: #3a2a22;
+  --dv-accent: #7fc8c0;
+  --dv-accent-soft: #1d3331;
+  --dv-danger: #c0392b;
+  --dv-danger-ink: #f08a80;
+  --dv-danger-soft: #3a2320;
+  --dv-success: #8fd0a8;
+  --dv-success-soft: #1e2f25;
+  --dv-focus: #7fc8c0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

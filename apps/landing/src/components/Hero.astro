@@ -1,0 +1,61 @@
+---
+import type ru from '../i18n/ru.mjs';
+
+interface Props {
+  t: typeof ru;
+}
+
+const { t } = Astro.props;
+---
+
+<section class="mx-auto grid max-w-5xl items-center gap-10 px-4 py-14 sm:px-6 md:grid-cols-[1.1fr_0.9fr] md:py-20">
+  <div>
+	<p
+	  class="inline-flex items-center gap-2 rounded-full border border-(--color-brand) bg-(--color-brand-soft) px-3 py-1 text-xs font-semibold text-(--color-brand-ink)"
+	>
+	  <span aria-hidden="true">18+</span>
+	  {t.hero.badge}
+	</p>
+	<h1 class="mt-4 text-4xl font-bold tracking-tight text-(--color-ink) sm:text-5xl">
+	  {t.hero.title}
+	</h1>
+	<p class="mt-4 max-w-xl text-base leading-relaxed text-(--color-ink-muted) sm:text-lg">
+	  {t.hero.subtitle}
+	</p>
+
+	<div class="mt-6 flex flex-wrap gap-3">
+	  <a
+		href="#how"
+		class="inline-flex h-12 items-center justify-center rounded-(--radius-md) bg-(--color-brand) px-6 text-sm font-semibold text-white transition-colors hover:bg-(--color-brand-hover) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-accent) focus-visible:ring-offset-2 focus-visible:ring-offset-(--color-canvas)"
+	  >
+		{t.hero.primaryCta}
+	  </a>
+	  <a
+		href="#safety"
+		class="inline-flex h-12 items-center justify-center rounded-(--radius-md) border border-(--color-line) bg-(--color-surface) px-6 text-sm font-semibold text-(--color-ink) transition-colors hover:bg-(--color-surface-muted) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-accent) focus-visible:ring-offset-2 focus-visible:ring-offset-(--color-canvas)"
+	  >
+		{t.hero.secondaryCta}
+	  </a>
+	</div>
+
+	<p class="mt-5 text-xs text-(--color-ink-muted)">{t.hero.pilotNote}</p>
+  </div>
+
+  <svg
+	viewBox="0 0 320 240"
+	role="img"
+	aria-label={t.hero.illustrationLabel}
+	class="w-full max-w-md justify-self-center rounded-(--radius-xl) border border-(--color-line) bg-(--color-surface) p-4"
+  >
+	<rect x="24" y="20" width="272" height="150" rx="14" fill="var(--dv-surface-muted)" />
+	<rect x="48" y="44" width="80" height="62" rx="8" fill="var(--dv-accent-soft)" stroke="var(--dv-accent)" stroke-width="2" />
+	<circle cx="88" cy="75" r="12" fill="var(--dv-accent)" opacity="0.5" />
+	<rect x="24" y="170" width="272" height="16" rx="6" fill="var(--dv-brand)" opacity="0.35" />
+	<ellipse cx="160" cy="196" rx="110" ry="10" fill="var(--dv-brand)" opacity="0.18" />
+	<circle cx="120" cy="150" r="18" fill="var(--dv-brand)" />
+	<circle cx="200" cy="150" r="18" fill="var(--dv-accent)" />
+	<rect x="104" y="168" width="32" height="26" rx="10" fill="var(--dv-brand)" />
+	<rect x="184" y="168" width="32" height="26" rx="10" fill="var(--dv-accent)" />
+	<rect x="150" y="150" width="20" height="44" rx="6" fill="var(--dv-line)" />
+  </svg>
+</section>

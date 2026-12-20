@@ -1,0 +1,51 @@
+---
+import type ru from '../i18n/ru.mjs';
+
+interface Props {
+  lang: 'ru' | 'en';
+  t: typeof ru;
+}
+
+const { lang, t } = Astro.props;
+const homeHref = lang === 'ru' ? '/' : '/en/';
+---
+
+<header class="sticky top-0 z-40 border-b border-(--color-line) bg-(--color-surface)">
+  <div class="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+	<a
+	  href={homeHref}
+	  class="rounded-(--radius-sm) text-lg font-bold tracking-tight text-(--color-ink) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-accent)"
+	>
+	  DuoVita
+	</a>
+
+	<nav aria-label={t.nav.main} class="flex flex-wrap items-center gap-1 text-sm">
+	  <a
+		href="#how"
+		class="rounded-(--radius-sm) px-3 py-2 font-medium text-(--color-ink-muted) hover:bg-(--color-surface-muted) hover:text-(--color-ink) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-accent)"
+	  >
+		{t.nav.how}
+	  </a>
+	  <a
+		href="#safety"
+		class="rounded-(--radius-sm) px-3 py-2 font-medium text-(--color-ink-muted) hover:bg-(--color-surface-muted) hover:text-(--color-ink) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-accent)"
+	  >
+		{t.nav.safety}
+	  </a>
+	  <a
+		href="#about"
+		class="rounded-(--radius-sm) px-3 py-2 font-medium text-(--color-ink-muted) hover:bg-(--color-surface-muted) hover:text-(--color-ink) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-accent)"
+	  >
+		{t.nav.about}
+	  </a>
+	  <a
+		href={lang === 'ru' ? '/en/' : '/'}
+		hreflang={lang === 'ru' ? 'en' : 'ru'}
+		lang={lang === 'ru' ? 'en' : 'ru'}
+		class="ml-2 rounded-full border border-(--color-line) px-3 py-1.5 text-xs font-semibold text-(--color-ink) hover:bg-(--color-surface-muted) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-accent)"
+	  >
+		{t.nav.languageSwitch}
+	  </a>
+	</nav>
+  </div>
+</header>

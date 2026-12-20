@@ -1,0 +1,42 @@
+version: 2
+# Dependabot keeps actions, npm, NuGet and Docker base images current. No production deploy.
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 10
+
+  - package-ecosystem: nuget
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 10
+
+  # Docker base images. Entries without a Dockerfile are ignored by Dependabot.
+  - package-ecosystem: docker
+    directory: "src/DuoVita.Api"
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directory: "src/DuoVita.Worker"
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directory: "apps/client"
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directory: "apps/landing"
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directory: "apps/admin"
+    schedule:
+      interval: weekly

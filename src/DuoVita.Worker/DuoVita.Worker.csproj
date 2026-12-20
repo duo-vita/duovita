@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+  <PropertyGroup>
+	<RootNamespace>DuoVita.Worker</RootNamespace>
+	<AssemblyName>DuoVita.Worker</AssemblyName>
+	<Description>Outbox relay, overdue reconciliation and AI job processing with persisted job state.</Description>
+	<UserSecretsId>duovita-worker-foundation</UserSecretsId>
+  </PropertyGroup>
+  <ItemGroup>
+	<FrameworkReference Include="Microsoft.AspNetCore.App" />
+	<ProjectReference Include="..\DuoVita.Application\DuoVita.Application.csproj" />
+	<ProjectReference Include="..\DuoVita.Infrastructure\DuoVita.Infrastructure.csproj" />
+    <ProjectReference Include="..\DuoVita.Migrations\DuoVita.Migrations.csproj" />
+	<ProjectReference Include="..\DuoVita.GrainInterfaces\DuoVita.GrainInterfaces.csproj" />
+	<ProjectReference Include="..\DuoVita.ServiceDefaults\DuoVita.ServiceDefaults.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+	<RootNamespace>DuoVita.Grains</RootNamespace>
+	<AssemblyName>DuoVita.Grains</AssemblyName>
+	<Description>Orleans grains: single durable world writer with optimistic version checks and atomic outbox writes.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+	<ProjectReference Include="..\DuoVita.GrainInterfaces\DuoVita.GrainInterfaces.csproj" />
+	<ProjectReference Include="..\DuoVita.Domain\DuoVita.Domain.csproj" />
+	<ProjectReference Include="..\DuoVita.Application\DuoVita.Application.csproj" />
+	<PackageReference Include="Microsoft.Orleans.Sdk" />
+	<PackageReference Include="Microsoft.Orleans.Server" />
+    <PackageReference Include="Microsoft.Orleans.Reminders" />
+	<PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+	<PackageReference Include="Microsoft.Extensions.Options" />
+  </ItemGroup>
+</Project>

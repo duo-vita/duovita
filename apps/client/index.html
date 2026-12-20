@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ru" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#8a5a44" />
+    <meta
+      name="description"
+      content="DuoVita — совместная мини-жизнь для двух взрослых: общая квартира, дела, питомец и бюджет. A shared miniature life for two adults. Adults only / Только для совершеннолетних."
+    />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/icons/icon.svg" />
+    <title>DuoVita</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <noscript>DuoVita requires JavaScript to run. Для работы приложения нужен JavaScript.</noscript>
+    <script>
+      try {
+        // Capacitor Preferences (the app's storage bridge) keeps web values under this prefix.
+        if (localStorage.getItem('CapacitorStorage.duovita.theme') === 'dark') {
+          document.documentElement.setAttribute('data-theme', 'dark');
+        }
+      } catch (error) {}
+    </script>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

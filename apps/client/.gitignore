@@ -1,0 +1,11 @@
+# Generated web assets copied into the native project by
+# `pnpm --filter @duovita/client build && pnpm --filter @duovita/client cap:sync`.
+# They are build output, not source: run cap:sync before every native build so the
+# Android project always matches the current web build. Native build remains NOT VERIFIED
+# on workstations without a JDK and Android SDK.
+android/app/src/main/assets/public/
+
+# Playwright evidence (screenshots) and traces written by e2e runs. Generated, never committed.
+e2e-artifacts/
+test-results/
+playwright-report/

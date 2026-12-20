@@ -1,0 +1,256 @@
+# DuoVita production CANDIDATE — not a deployment approval and not a guarantee of production readiness.
+# Images are immutable and MUST be supplied by env (tag or digest, never "latest").
+# Required env and procedure: infra/env.prod.example, infra/README.md, scripts/ops/deploy.sh.
+# Never commit .env.prod or real secrets. Synthetic/staging data only until privacy/legal review.
+name: duovita
+
+x-logging: &json-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  db:
+    image: ${POSTGRES_IMAGE:?Set POSTGRES_IMAGE to an immutable tag or digest (no latest)}
+    pull_policy: never
+    restart: unless-stopped
+    user: "70:70"
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-duovita}
+      POSTGRES_USER: ${POSTGRES_USER:-duovita}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-duovita} -d ${POSTGRES_DB:-duovita}"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    networks:
+      - backend
+    logging: *json-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /run/postgresql:size=16m,noexec,nosuid
+      - /tmp:size=32m,noexec,nosuid
+    stop_grace_period: 1m
+    deploy:
+      resources:
+        limits:
+          cpus: "0.75"
+          memory: 1280M
+        reservations:
+          cpus: "0.25"
+          memory: 256M
+
+  migrate:
+    # One-shot schema migration. The exact command depends on the backend migration project;
+    # set MIGRATIONS_COMMAND explicitly (example: "dotnet DuoVita.Migrations.dll").
+    image: ${MIGRATIONS_IMAGE:?Set MIGRATIONS_IMAGE to an immutable tag or digest (no latest)}
+    pull_policy: never
+    restart: "no"
+    user: "${MIGRATIONS_UID:-1654}:${MIGRATIONS_GID:-1654}"
+    command: ["sh", "-c", "${MIGRATIONS_COMMAND:?Set MIGRATIONS_COMMAND, e.g. dotnet DuoVita.Migrations.dll}"]
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__Dating: Host=db;Database=${POSTGRES_DB:-duovita};Username=${POSTGRES_USER:-duovita};Password=${POSTGRES_PASSWORD}
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - backend
+    logging: *json-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 384M
+
+  api:
+    image: ${API_IMAGE:?Set API_IMAGE to an immutable tag or digest (no latest)}
+    pull_policy: never
+    restart: unless-stopped
+    init: true
+    user: "${API_UID:-1654}:${API_GID:-1654}"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_HTTP_PORTS: "8080"
+      # Host filtering: only the approved public host is accepted (requests without a Host
+      # header and the bash /dev/tcp readiness check remain allowed).
+      AllowedHosts: ${DUOVITA_DOMAIN:?Set DUOVITA_DOMAIN}
+      # Synthetic password-less login (admin-capable demo sessions). Production default is false
+      # (POST /api/auth/login returns 403); AUTH_ALLOW_SYNTHETIC_AUTH=true is only for an isolated,
+      # disposable drill host (scripts/ops/prod-drill.sh sets it). See infra/env.prod.example.
+      Auth__AllowSyntheticAuth: ${AUTH_ALLOW_SYNTHETIC_AUTH:-false}
+      # Silo must advertise the service hostname so the worker resolves api:30000 via Docker DNS.
+      Orleans__SiloPort: "11111"
+      Orleans__GatewayPort: "30000"
+      Orleans__AdvertisedHost: "api"
+      # DataProtection key ring (auth cookies). The api-keys named volume survives deploy.sh/rollback.sh
+      # (container recreation) so existing sessions stay valid; never remove it in production.
+      DataProtection__KeyDirectory: /keys
+      ConnectionStrings__Dating: Host=db;Database=${POSTGRES_DB:-duovita};Username=${POSTGRES_USER:-duovita};Password=${POSTGRES_PASSWORD}
+    volumes:
+      - api-keys:/keys
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      # Readiness: database + Orleans. The .NET base image has no curl/wget; bash /dev/tcp is used.
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080 && printf \"GET /api/health/ready HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q \"HTTP/1.[01] 200\" <&3'"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    networks:
+      - backend
+      - silo
+      - frontend
+    logging: *json-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid
+    stop_grace_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.25"
+          memory: 1792M
+        reservations:
+          cpus: "0.50"
+          memory: 512M
+
+  worker:
+    image: ${WORKER_IMAGE:?Set WORKER_IMAGE to an immutable tag or digest (no latest)}
+    pull_policy: never
+    restart: unless-stopped
+    init: true
+    user: "${WORKER_UID:-1654}:${WORKER_GID:-1654}"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__Dating: Host=db;Database=${POSTGRES_DB:-duovita};Username=${POSTGRES_USER:-duovita};Password=${POSTGRES_PASSWORD}
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      api:
+        condition: service_healthy
+    # Process liveness for the non-HTTP worker: succeeds only when a running dotnet process hosts
+    # DuoVita.Worker.dll (cmdline + comm=dotnet). The healthcheck shell (comm=sh) and its grep
+    # child (comm=grep) never match, so it cannot pass tautologically; works with init: true.
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'for p in /proc/[0-9]*; do grep -aq DuoVita.Worker.dll "$$p/cmdline" 2>/dev/null && [ "$$(cat "$$p/comm" 2>/dev/null)" = dotnet ] && exit 0; done; exit 1'
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    networks:
+      # backend reaches the DB; silo is the internal Orleans network; frontend provides egress.
+      - backend
+      - silo
+      - frontend
+    logging: *json-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid
+    stop_grace_period: 60s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 768M
+        reservations:
+          cpus: "0.20"
+          memory: 256M
+
+  caddy:
+    image: ${CADDY_IMAGE:?Set CADDY_IMAGE to an immutable tag or digest (no latest)}
+    pull_policy: never
+    restart: unless-stopped
+    init: true
+    user: "10001:10001"
+    environment:
+      XDG_CONFIG_HOME: /config
+      XDG_DATA_HOME: /data
+      DUOVITA_DOMAIN: ${DUOVITA_DOMAIN:?Set DUOVITA_DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL:-}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./infra/Caddyfile.prod:/etc/caddy/Caddyfile:ro
+      - ${CADDY_DATA_DIR:?Set CADDY_DATA_DIR to a host directory owned by uid 10001}:/data
+      - ${CADDY_CONFIG_DIR:?Set CADDY_CONFIG_DIR to a host directory owned by uid 10001}:/config
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      # Admin API is bound to localhost only and is not published.
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:2019/config/ >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks:
+      - frontend
+    logging: *json-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,noexec,nosuid
+    stop_grace_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 128M
+
+networks:
+  # DB is reachable only here; the backend network has no external egress and no host port.
+  backend:
+    internal: true
+  # Internal Orleans silo/client network for api+worker. Docker networks cannot filter ports, so
+  # the silo port remains reachable from Caddy through the shared frontend network. Full
+  # segmentation requires Orleans connection filtering/token auth (follow-up); do not claim it.
+  silo:
+    internal: true
+  # Egress/proxy network for api, worker and Caddy.
+  frontend:
+
+volumes:
+  pgdata:
+  # API DataProtection key ring mounted at /keys (duovita_api-keys with the default project name).
+  # NOT covered by pgBackRest; survives deploy/rollback; never `docker compose down -v` in production.
+  api-keys:

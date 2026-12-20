@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+	<RootNamespace>DuoVita.Application</RootNamespace>
+	<AssemblyName>DuoVita.Application</AssemblyName>
+	<Description>Use cases, ports, authorization and validation. No infrastructure or Orleans dependency.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+	<ProjectReference Include="..\DuoVita.Domain\DuoVita.Domain.csproj" />
+	<ProjectReference Include="..\DuoVita.Contracts\DuoVita.Contracts.csproj" />
+	<PackageReference Include="FluentValidation" />
+	<PackageReference Include="FluentValidation.DependencyInjectionExtensions" />
+	<PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+	<PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" />
+  </ItemGroup>
+</Project>

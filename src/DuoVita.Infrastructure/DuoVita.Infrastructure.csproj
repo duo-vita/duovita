@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+	<RootNamespace>DuoVita.Infrastructure</RootNamespace>
+	<AssemblyName>DuoVita.Infrastructure</AssemblyName>
+	<Description>EF Core/Npgsql persistence, Orleans ADO.NET setup, synthetic auth, outbox relay, AI adapter.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+	<ProjectReference Include="..\DuoVita.Application\DuoVita.Application.csproj" />
+	<ProjectReference Include="..\DuoVita.Domain\DuoVita.Domain.csproj" />
+	<ProjectReference Include="..\DuoVita.Contracts\DuoVita.Contracts.csproj" />
+	<PackageReference Include="Microsoft.EntityFrameworkCore" />
+	<PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+	<PackageReference Include="Npgsql" />
+	<PackageReference Include="Microsoft.Orleans.Server" />
+	<PackageReference Include="Microsoft.Orleans.Client" />
+	<PackageReference Include="Microsoft.Orleans.Clustering.AdoNet" />
+	<PackageReference Include="Microsoft.Orleans.Persistence.AdoNet" />
+	<PackageReference Include="Microsoft.Orleans.Reminders.AdoNet" />
+	<PackageReference Include="Microsoft.Extensions.AI.Abstractions" />
+    <PackageReference Include="AspNetCore.HealthChecks.NpgSql" />
+    <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Caching.Memory" />
+	<PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" />
+	<PackageReference Include="JsonSchema.Net" />
+  </ItemGroup>
+  <ItemGroup>
+	<EmbeddedResource Include="OrleansSql\*.sql" />
+	<EmbeddedResource Include="Ai\ScenarioSchema.json" />
+  </ItemGroup>
+</Project>

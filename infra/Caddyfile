@@ -1,9 +1,43 @@
+# Local synthetic smoke (loopback only). Caddy routes API and SignalR to the api container
+# and serves apps/landing as static files. Production TLS config: Caddyfile.prod.
 :80 {
-  handle_path /api/* {
+  encode zstd gzip
+
+  # /health and /api/* both reach the API; /api/* keeps its prefix (contract routes).
+  handle /health {
     reverse_proxy api:8080
   }
+
+  # Dev-only: OpenAPI/Swagger for CI drift checks. Production keeps them internal.
+  handle /openapi/* {
+    reverse_proxy api:8080
+  }
+
+  handle /swagger/* {
+    reverse_proxy api:8080
+  }
+
+  # /api/* must keep its prefix: the API contract defines /api/... routes.
+  handle /api/* {
+    reverse_proxy api:8080
+  }
+
+  # SignalR hub paths are not rewritten.
+  handle /hubs/* {
+    reverse_proxy api:8080
+  }
+
   handle {
     root * /srv
+    file_server
+  }
+
+  # Serve the built Astro 404 pages with a real 404 status (not a blank response).
+  # English routes (/en/*) get /en/404.html; every other route gets the Russian page.
+  handle_errors {
+    @en path /en/*
+    rewrite @en /en/404.html
+    rewrite * /404.html
     file_server
   }
 }
