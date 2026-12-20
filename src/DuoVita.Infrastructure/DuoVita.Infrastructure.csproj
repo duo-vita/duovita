@@ -5,6 +5,7 @@
 	<Description>EF Core/Npgsql persistence, Orleans ADO.NET setup, synthetic auth, outbox relay, AI adapter.</Description>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Logging" VersionOverride="11.0.1" />
 	<ProjectReference Include="..\DuoVita.Application\DuoVita.Application.csproj" />
 	<ProjectReference Include="..\DuoVita.Domain\DuoVita.Domain.csproj" />
 	<ProjectReference Include="..\DuoVita.Contracts\DuoVita.Contracts.csproj" />
