@@ -73,6 +73,34 @@ def field(number, name, options, create=False):
         raise SystemExit(f"Project field {name!r} missing or incompatible; do not overwrite existing data.")
     return matches[0]
 
+def migrate_stages():
+    """Move legacy engineering-acceptance labels back to development, never forward."""
+    ensure_labels()
+    legacy = "stage:engineering-acceptance"
+    existing = {x["name"] for x in gh("label","list","--repo",REPO,"--limit",1000,
+                                     "--json","name",json_output=True)}
+    if legacy not in existing:
+        print("Legacy stage label already absent.")
+        return
+    pages = gh("api","--method","GET",f"repos/{REPO}/issues","-f","state=all",
+               "-f","labels="+legacy,"-f","per_page=100","--paginate","--slurp",json_output=True)
+    for page in pages:
+        for entry in page:
+            current = gh("api",f"repos/{REPO}/issues/{entry['number']}",json_output=True)
+            names = [x["name"] for x in current["labels"]]
+            if legacy not in names:
+                continue
+            other = [n for n in names if n.startswith("stage:") and n != legacy]
+            if other and other != ["stage:in-development"]:
+                raise SystemExit(f"#{entry['number']}: conflicting stage {other}; resolve manually.")
+            replace_labels(entry["number"],[n for n in names if n != legacy]+["stage:in-development"])
+    remaining = gh("api","--method","GET",f"repos/{REPO}/issues","-f","state=all",
+                   "-f","labels="+legacy,"-f","per_page=1",json_output=True)
+    if remaining:
+        raise SystemExit("Legacy label still assigned; resolve before removing it.")
+    gh("label","delete",legacy,"--repo",REPO,"--yes")
+    print("Legacy label removed. Sync project, then remove only obsolete Engineering Acceptance option in Project UI.")
+
 def setup():
     ensure_labels()
     p = find_project()
@@ -135,7 +163,7 @@ def sync_all(project_number):
     for item in issues:
         sync(item["number"],project_number)
 
-def move(number, target, evidence):
+def move(number, target, evidence, candidate=None, engineering_report=None):
     item = issue(number)
     if item["state"] != "OPEN":
         raise SystemExit("Reopen the issue explicitly before changing its delivery stage.")
@@ -149,6 +177,12 @@ def move(number, target, evidence):
         raise SystemExit("Blocked issue; resolve blocker before claiming.")
     if not evidence.strip():
         raise SystemExit("Evidence / approval reference required.")
+    if target == "product-acceptance" and current == "in-development":
+        if not candidate or not re.fullmatch(r"[0-9a-f]{40}", candidate):
+            raise SystemExit("Accepted candidate commit SHA required for product handoff.")
+        if not engineering_report or not engineering_report.startswith(f"https://github.com/{REPO}/"):
+            raise SystemExit("Independent engineering acceptance report URL required.")
+        evidence += f"\nCandidate: {candidate}\nEngineering acceptance: {engineering_report}"
     # Human approval and acceptance semantics are verified by the actors, not by a label.
     gh("issue","comment",number,"--repo",REPO,"--body",
        f"Delivery transition: {current} -> {target}\n\nEvidence / approval: {evidence}")
@@ -163,6 +197,7 @@ def main():
     sub = parser.add_subparsers(dest="command",required=True)
     sub.add_parser("setup")
     sub.add_parser("labels")
+    sub.add_parser("migrate-stages")
     for cmd in ("initialize","sync","stage"):
         p=sub.add_parser(cmd)
         p.add_argument("--issue",type=int,required=True)
@@ -170,15 +205,18 @@ def main():
         if cmd=="stage":
             p.add_argument("--to",choices=STAGES,required=True)
             p.add_argument("--evidence",required=True)
+            p.add_argument("--candidate")
+            p.add_argument("--engineering-report")
     p=sub.add_parser("sync-all")
     p.add_argument("--project",type=int,required=True)
     a=parser.parse_args()
     if a.command=="setup": setup()
     elif a.command=="labels": ensure_labels()
+    elif a.command=="migrate-stages": migrate_stages()
     elif a.command=="initialize": initialize(a.issue)
     elif a.command=="sync": sync(a.issue,a.project)
     elif a.command=="sync-all": sync_all(a.project)
-    elif a.command=="stage": move(a.issue,a.to,a.evidence)
+    elif a.command=="stage": move(a.issue,a.to,a.evidence,a.candidate,a.engineering_report)
 
 if __name__=="__main__":
     main()
