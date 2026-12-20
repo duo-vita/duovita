@@ -28,6 +28,9 @@ public sealed class TestSiloConfigurator : ISiloConfigurator
                 ["World:ProposalTtl"] = "00:00:02",
                 ["Ai:JobLeaseSeconds"] = "1",
                 ["Ai:MaxJobAttempts"] = "2",
+                // The silo would otherwise run the outbox relay, whose 1 s tick can claim a freshly proposed
+                // event before the test does (seen on a loaded CI runner); tests claim explicitly.
+                ["Outbox:Enabled"] = "false",
                 ["Orleans:ServiceId"] = "duovita-tests",
                 ["Orleans:ClusterId"] = "duovita-tests",
             })
