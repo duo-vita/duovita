@@ -5,3 +5,8 @@ gradlew       text eol=lf
 .githooks/*   text eol=lf
 *.yml         text eol=lf
 *.yaml        text eol=lf
+# Spec Kit verifies its managed files against SHA-256 hashes of LF content stored in
+# .specify/integrations/*.manifest.json; CRLF working copies would be reported as modified. text=auto keeps binaries intact.
+.specify/**           text=auto eol=lf
+.github/skills/**     text=auto eol=lf
+.agents/**            text=auto eol=lf

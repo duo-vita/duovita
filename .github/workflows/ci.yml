@@ -20,7 +20,32 @@ env:
   # Synthetic CI-only value; never a real credential.
   POSTGRES_PASSWORD: ci-only-synthetic-not-a-secret
 
+# CI budget rule (Issue #27, D1). GitHub Free includes 2,000 Actions minutes per month and bills macOS at 10x,
+# so a Dependabot dependency PR (actor dependabot[bot], head ref not under dependabot/docker/) skips the heavy
+# jobs: e2e, compose-smoke, k6-smoke, native-android, native-ios, docker-build, prod-drill. The `policy` job
+# (scripts/ci_job_policy.py) decides and fails open: every other run is complete, and Docker base-image bumps
+# still build and drill the images. The cheap gates (agent-catalog, dotnet, web, openapi-drift, trivy) and
+# ci-summary always run. To run the full workflow for a dependency PR: `gh workflow run ci.yml --ref <branch>`.
 jobs:
+  policy:
+    name: CI job policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      skip_heavy: ${{ steps.policy.outputs.skip_heavy }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Decide whether heavy jobs may be skipped (Dependabot dependency PRs only)
+        id: policy
+        # The script prints one JSON object and always exits 0; unknown inputs fail open (heavy jobs run).
+        # jq is preinstalled on ubuntu runners and already used by prod-drill and ci-summary.
+        run: |
+          decision="$(python3 scripts/ci_job_policy.py)"
+          echo "$decision"
+          echo "skip_heavy=$(printf '%s\n' "$decision" | jq -r '.skip_heavy')" >> "$GITHUB_OUTPUT"
+
   agent-catalog:
     name: Agent catalog
     runs-on: ubuntu-latest
@@ -101,6 +126,8 @@ jobs:
 
   e2e:
     name: Playwright e2e (chromium, firefox)
+    needs: policy
+    if: needs.policy.outputs.skip_heavy != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -183,6 +210,8 @@ jobs:
 
   docker-build:
     name: Docker image build and image scan
+    needs: policy
+    if: needs.policy.outputs.skip_heavy != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -314,6 +343,8 @@ jobs:
 
   compose-smoke:
     name: Compose smoke
+    needs: policy
+    if: needs.policy.outputs.skip_heavy != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -345,6 +376,8 @@ jobs:
 
   k6-smoke:
     name: k6 smoke
+    needs: policy
+    if: needs.policy.outputs.skip_heavy != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -414,6 +447,8 @@ jobs:
 
   native-android:
     name: Native Android build
+    needs: policy
+    if: needs.policy.outputs.skip_heavy != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -452,8 +487,11 @@ jobs:
   native-ios:
     name: Native iOS build (simulator)
     # macOS minutes bill at 10x on the GitHub Free plan, so feature-branch pushes skip this job;
-    # it runs on pull_request, workflow_dispatch and pushes to main. ci-summary tolerates 'skipped' for it only.
-    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    # it runs on pull_request, workflow_dispatch and pushes to main. It is also skipped when the policy job
+    # asks for it (Dependabot dependency PRs). ci-summary tolerates 'skipped' for this job and for heavy jobs
+    # that the policy job asked to skip; any other 'skipped' fails the summary.
+    needs: policy
+    if: needs.policy.outputs.skip_heavy != 'true' && (github.event_name != 'push' || github.ref == 'refs/heads/main')
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
@@ -490,7 +528,8 @@ jobs:
     name: Production-profile drill (disposable VM)
     # AS-12 evidence: deploy the exported immutable candidate images with the documented procedure on a
     # disposable ubuntu-latest VM (4 vCPU) and verify HTTPS, health, backup restore and resource usage.
-    needs: docker-build
+    needs: [policy, docker-build]
+    if: needs.policy.outputs.skip_heavy != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -550,15 +589,30 @@ jobs:
   ci-summary:
     name: CI summary
     if: always()
-    needs: [agent-catalog, dotnet, web, e2e, openapi-drift, docker-build, compose-smoke, k6-smoke, trivy, native-android, native-ios, prod-drill]
+    needs: [policy, agent-catalog, dotnet, web, e2e, openapi-drift, docker-build, compose-smoke, k6-smoke, trivy, native-android, native-ios, prod-drill]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Fail unless every required job succeeded (only native-ios may be skipped)
-        # native-ios is skipped by its own if: on feature-branch pushes; every other job must succeed.
+      - name: Fail unless every required job succeeded (skipped only for native-ios or heavy jobs skipped on a Dependabot dependency PR)
+        # 'skipped' is tolerated only for native-ios (its own if: on feature-branch pushes) and for a heavy job when
+        # this is a Dependabot dependency pull request. The tolerance is derived from the server-set event context,
+        # never from the policy job output: a pull request that edits scripts/ci_job_policy.py cannot make this summary
+        # accept skipped gates for a human pull request, a push or a workflow_dispatch run. A heavy job skipped without
+        # that context, a failed or a cancelled job, and a failed policy job all fail the summary.
+        env:
+          DEPENDABOT_DEPENDENCY_PR: ${{ github.event_name == 'pull_request' && github.actor == 'dependabot[bot]' && !startsWith(github.head_ref, 'dependabot/docker/') }}
         run: |
-          echo '${{ toJSON(needs) }}' | jq -e '
-            to_entries
-            | all(if .key == "native-ios" then (.value.result == "success" or .value.result == "skipped")
-                  else .value.result == "success" end)
+          echo '${{ toJSON(needs) }}' | jq -e --arg dependencyPr "$DEPENDABOT_DEPENDENCY_PR" '
+            . as $needs
+            | ["e2e", "compose-smoke", "k6-smoke", "native-android", "native-ios", "docker-build", "prod-drill"] as $heavy
+            | to_entries
+            | all(
+                . as $job
+                | if $job.key == "native-ios"
+                    then ($job.value.result == "success" or $job.value.result == "skipped")
+                  elif ($heavy | any(. == $job.key)) and $dependencyPr == "true"
+                    then ($job.value.result == "success" or $job.value.result == "skipped")
+                  else $job.value.result == "success"
+                  end
+              )
           ' > /dev/null

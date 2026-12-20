@@ -1,6 +1,6 @@
 # Infrastructure — DuoVita
 
-Status: **production candidate**. Nothing has been deployed to a real host: no domain, cloud provider, registry or production approval exists. The local Compose stack builds the real API, worker and landing images from current sources (`docker compose up --build -d` PASS); db/api/worker/web are healthy through Caddy, the worker is connected to the Orleans silo at `api:30000` (`RestartCount=0`), and the k6 full profile, OpenAPI drift, backup/restore drill and deploy/rollback guards pass. Playwright e2e is reported by the frontend/QA slice (30 passed / 4 skipped, live smoke 4/4 on this workstation); the infra slice did not run it. Everything requiring a Linux VM, provider, domain or public TLS is **NOT VERIFIED** (see the end of this file).
+Status: **production candidate**. Nothing has been deployed to a real host: no domain, cloud provider, registry or production approval exists. The local Compose stack builds the real API, worker and landing images from current sources (`docker compose up --build -d` PASS); db/api/worker/web are healthy through Caddy, the worker is connected to the Orleans silo at `api:30000` (`RestartCount=0`), and the k6 full profile, OpenAPI drift, backup/restore drill and deploy/rollback guards pass. Playwright e2e (chromium, firefox), the native Android and iOS builds and the production-profile drill are part of the `CI` workflow (see `## CI`) and execute on disposable GitHub-hosted runners. Deployment to a real host (public TLS, provider, domain) is **NOT VERIFIED** (see the end of this file).
 
 ## Layout
 
@@ -425,9 +425,9 @@ fallback.
 `.github/workflows/ci.yml` runs: agent catalog (`scripts/check-agents.py`), .NET build + test
 (with Docker for Testcontainers), web install/typecheck/test/build, Playwright e2e (chromium,
 firefox), OpenAPI drift (regenerate + normalized diff against `contracts/openapi.json`), Docker
-build (no push) + Trivy image scans, Compose smoke, k6 smoke, and security jobs: Trivy filesystem
+build (no push) + Trivy image scans, Compose smoke, k6 smoke, the native Android and iOS (simulator) builds, the production-profile drill on the exported images, and security jobs: Trivy filesystem
 vulnerability scan of the lockfiles gating HIGH,CRITICAL, Trivy secrets/misconfig gating
-HIGH,CRITICAL (`exit-code: 1`). Every
+HIGH,CRITICAL (`exit-code: 1`). A `policy` job opens the run and a final `CI summary` job fails it unless every required job succeeded (both described below). Every
 `actions/checkout` uses `persist-credentials: false`; `aquasecurity/trivy-action` is pinned to
 commit `ed142fd0673e97e23eac54620cfb913e5ce36c25` (v0.36.0); the API image gets an SPDX SBOM
 artifact. No secrets are used. Image gates (api, worker, landing, hardened Caddy, migrations) scan
@@ -445,11 +445,32 @@ Non-Trivy actions use major tags; full SHA pinning and SLSA provenance are follo
 acceptances are recorded by the implementing agent and need tech-lead acknowledgement before a
 production release. Trivy (image + filesystem + secrets/misconfig) remains the vulnerability gate.
 
-Playwright e2e on this workstation is reported by the frontend/QA slice as 30 passed / 4 skipped
-plus a 4/4 live smoke; the infra slice did not execute it. GitHub Actions has not run on this
-revision: the workflow is validated with `actionlint` (exit 0) and its new steps were executed
-locally (`ci-docker-export.sh`, image round trip, `prod-drill.sh`), which does not prove the
-workflow graph, runners or artifacts — the CI run is the proof.
+The workflow runs on `push` (`main`, `feature/**`), `pull_request` and `workflow_dispatch`. The
+`native-ios` job (macOS minutes bill at 10x) is additionally skipped on feature-branch pushes;
+`ci-summary` fails on any other skipped, failed or cancelled job. CI results are evidence of the
+exact commit they ran on and live in the PR/issue acceptance reports, not in this README.
+
+**Dependabot CI budget policy (Issue #27, D1).** GitHub Free includes 2,000 Actions minutes per
+month and bills macOS at 10x. On 2026-12-20 twenty Dependabot pull requests each queued a full CI
+run (five Docker builds, the production drill, the Android build and the macOS iOS build); the
+queue starved the default-branch run and would have exhausted the quota (about 941 minutes had
+been consumed when the queued runs were cancelled). The `policy` job therefore runs
+`scripts/ci_job_policy.py` (fail-open) and exports `skip_heavy`: a Dependabot dependency pull
+request (actor `dependabot[bot]`, head ref not under `dependabot/docker/`) skips the heavy jobs
+`e2e`, `compose-smoke`, `k6-smoke`, `native-android`, `native-ios`, `docker-build` and
+`prod-drill`, while the cheap gates `agent-catalog`, `dotnet`, `web`, `openapi-drift`, `trivy` and
+`ci-summary` always run (the .NET build and tests, the web checks and the Trivy gates still cover
+such a PR). Docker base-image bumps, human pull requests, pushes and `workflow_dispatch` run
+everything; to run the full workflow for a dependency pull request use
+`gh workflow run ci.yml --ref <branch>` (required before merging a major version update, for
+example a 10.x -> 11.x NuGet package). `ci-summary` derives its tolerance from the server-set
+event context (`github.event_name`, `github.actor`, `github.head_ref`), not from the policy job
+output, so a pull request that edits the policy script cannot make the summary accept skipped gates. The policy is verified statically and by local
+simulation only; it has not yet been exercised on a real Dependabot pull request.
+
+`.github/dependabot.yml` opens weekly update pull requests for GitHub Actions, npm, NuGet and
+Docker base images; major bumps of `dotnet/sdk` and `dotnet/aspnet` are ignored for
+`src/DuoVita.Api` and `src/DuoVita.Worker` while the project pins .NET 10.
 
 ## Metrics and alerts
 
