@@ -1,54 +1,177 @@
 version: 2
-# Dependabot keeps actions, npm, NuGet and Docker base images current. No production deploy.
+# DuoVita dependency-update policy (Issue #34, owner-approved 2026-12-21). Maintenance rules, not requirements.
+#
+# - Routine version checks run monthly; compatible minor and patch updates are grouped per ecosystem so one
+#   pull request covers a whole coordinated set (Microsoft.Extensions.*, EF Core + Npgsql, Orleans, ...).
+# - Major version-update pull requests are blocked with `update-types` rules only. This file never uses
+#   `ignore.versions`, so it never suppresses a Dependabot security update; a security fix that needs a major
+#   upgrade is still opened as an individual security pull request and needs explicit owner approval.
+# - Dependabot alerts, security updates and grouped security updates are repository settings
+#   (Settings > Code security), not part of this file; Trivy remains the vulnerability gate in CI.
+# - Nothing is auto-merged: every pull request goes through the normal CI and acceptance gate. Docker image
+#   bumps (head ref dependabot/docker/) always run the full workflow; other Dependabot pull requests run the
+#   cheap gates (see "Dependabot CI budget policy" in infra/README.md) and need a full run before a merge
+#   (`gh workflow run ci.yml --ref <branch>`).
 updates:
-  - package-ecosystem: github-actions
+  # GitHub Actions used by the workflows. Major action versions are left as individual pull requests on purpose:
+  # they change runtime or behaviour and must be validated with a full CI run before merging.
+  - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
-      interval: weekly
+      interval: "monthly"
+    open-pull-requests-limit: 3
+    groups:
+      github-actions-minor-patch:
+        applies-to: version-updates
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+      github-actions-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
+        update-types:
+          - "patch"
+          - "minor"
+
+  # npm: the pnpm workspace rooted at the repository (package.json, pnpm-lock.yaml, pnpm-workspace.yaml).
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 4
+    groups:
+      npm-production:
+        applies-to: version-updates
+        dependency-type: "production"
+        update-types:
+          - "minor"
+          - "patch"
+      npm-development:
+        applies-to: version-updates
+        dependency-type: "development"
+        update-types:
+          - "minor"
+          - "patch"
+      npm-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
+        update-types:
+          - "patch"
+          - "minor"
+    ignore:
+      # No automatic major migration (React, Vite, ESLint, TypeScript ... stay on their current major lines).
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-major"
+
+  # NuGet with Central Package Management: versions live in Directory.Packages.props.
+  - package-ecosystem: "nuget"
+    directory: "/"
+    schedule:
+      interval: "monthly"
     open-pull-requests-limit: 5
+    groups:
+      # Microsoft.Extensions.* packages are serviced together with the .NET runtime.
+      microsoft-extensions:
+        applies-to: version-updates
+        patterns:
+          - "Microsoft.Extensions.*"
+        update-types:
+          - "minor"
+          - "patch"
+      # EF Core and the Npgsql provider/driver must move together.
+      ef-core-npgsql:
+        applies-to: version-updates
+        patterns:
+          - "Microsoft.EntityFrameworkCore*"
+          - "Npgsql*"
+        update-types:
+          - "minor"
+          - "patch"
+      # Orleans packages are released as one set.
+      orleans:
+        applies-to: version-updates
+        patterns:
+          - "Microsoft.Orleans.*"
+        update-types:
+          - "minor"
+          - "patch"
+      # Out-of-band ASP.NET Core packages; the shared framework itself comes from the aspnet base image.
+      microsoft-aspnetcore-packages:
+        applies-to: version-updates
+        patterns:
+          - "Microsoft.AspNetCore.*"
+        update-types:
+          - "minor"
+          - "patch"
+      aspire:
+        applies-to: version-updates
+        patterns:
+          - "Aspire.*"
+        update-types:
+          - "minor"
+          - "patch"
+      # Remaining packages (FluentValidation, OpenTelemetry, xunit, Testcontainers, ...).
+      nuget-minor-patch:
+        applies-to: version-updates
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+      # A major security fix is not grouped and is opened as an individual security pull request.
+      nuget-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
+        update-types:
+          - "patch"
+          - "minor"
+    ignore:
+      # .NET 10 line: no 10.x -> 11.x pull requests for Microsoft.Extensions/EntityFrameworkCore/Orleans/Npgsql,
+      # no Aspire 17 -> 18 and no other major until the owner approves a major migration.
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-major"
 
-  - package-ecosystem: npm
+  # Docker base images. Dependabot names them by repository without registry host and tag:
+  # mcr.microsoft.com/dotnet/sdk -> dotnet/sdk, node:26.13.0-alpine -> node, caddy:2.11.9-alpine -> caddy.
+  # Directories without a Dockerfile are not listed (entries for them are inert).
+  - package-ecosystem: "docker"
+    directories:
+      - "/src/DuoVita.Api"
+      - "/src/DuoVita.Worker"
+      - "/src/DuoVita.Migrations"
+      - "/apps/landing"
+      - "/infra/caddy"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 3
+    groups:
+      docker-minor-patch:
+        applies-to: version-updates
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+    ignore:
+      # .NET 10 images (dotnet/sdk, dotnet/aspnet, dotnet/runtime 10.0 -> 11.0), node 26 -> 27, caddy 2 -> 3.
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-major"
+
+  # Development compose file: postgres:17.12-alpine (compose.prod.yaml uses image variables, nothing to update).
+  - package-ecosystem: "docker-compose"
     directory: "/"
     schedule:
-      interval: weekly
-    open-pull-requests-limit: 10
-
-  - package-ecosystem: nuget
-    directory: "/"
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 10
-
-  # Docker base images. Entries without a Dockerfile are ignored by Dependabot.
-  # The project pins .NET 10 (global.json: sdk 10.0.405 with rollForward latestFeature; net10.0 target frameworks),
-  # so major bumps of the dotnet/sdk and dotnet/aspnet base images are ignored for Api and Worker until the SDK moves.
-  - package-ecosystem: docker
-    directory: "src/DuoVita.Api"
-    schedule:
-      interval: weekly
+      interval: "monthly"
+    open-pull-requests-limit: 1
     ignore:
-      - dependency-name: "dotnet/sdk"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "dotnet/aspnet"
-        update-types: ["version-update:semver-major"]
-  - package-ecosystem: docker
-    directory: "src/DuoVita.Worker"
-    schedule:
-      interval: weekly
-    ignore:
-      - dependency-name: "dotnet/sdk"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "dotnet/aspnet"
-        update-types: ["version-update:semver-major"]
-  - package-ecosystem: docker
-    directory: "apps/client"
-    schedule:
-      interval: weekly
-  - package-ecosystem: docker
-    directory: "apps/landing"
-    schedule:
-      interval: weekly
-  - package-ecosystem: docker
-    directory: "apps/admin"
-    schedule:
-      interval: weekly
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-major"
