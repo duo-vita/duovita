@@ -1,6 +1,6 @@
 # Infrastructure — DuoVita
 
-Status: **production candidate**. Nothing has been deployed to a real host: no domain, cloud provider, registry or production approval exists. The local Compose stack builds the real API, worker and landing images from current sources (`docker compose up --build -d` PASS); db/api/worker/web are healthy through Caddy, the worker is connected to the Orleans silo at `api:30000` (`RestartCount=0`), and the k6 full profile, OpenAPI drift, backup/restore drill and deploy/rollback guards pass. Playwright e2e (chromium, firefox), the native Android and iOS builds and the production-profile drill are part of the `CI` workflow (see `## CI`) and execute on disposable GitHub-hosted runners. Deployment to a real host (public TLS, provider, domain) is **NOT VERIFIED** (see the end of this file).
+Status: **production candidate**. Nothing has been deployed to a production host: no production domain, cloud provider, registry or production approval exists (the TEST stand under `test.duovita.ru`, application-only profile on the shared host, is deployed since 2026-12-21 - see "Shared-host test stand"). The local Compose stack builds the real API, worker and landing images from current sources (`docker compose up --build -d` PASS); db/api/worker/web are healthy through Caddy, the worker is connected to the Orleans silo at `api:30000` (`RestartCount=0`), and the k6 full profile, OpenAPI drift, backup/restore drill and deploy/rollback guards pass. Playwright e2e (chromium, firefox), the native Android and iOS builds and the production-profile drill are part of the `CI` workflow (see `## CI`) and execute on disposable GitHub-hosted runners. Deployment to a production host (production profile, provider, domain) is **NOT VERIFIED** (see the end of this file).
 
 ## Layout
 
@@ -564,9 +564,56 @@ containerd store and the host's classic store name the same image differently (m
 digest). The chain was proven by hand on the host (every verified tarball's manifest digest equals the
 lock, its config digest equals the loaded image ID) and `images_lock_check.py` now performs exactly that
 proof; the new checker accepted the four stand images on the host and refused a wrong image under the
-API tag and a truncated tarball. The full deployment, the public URLs and the other-sites check after
-the deploy are NOT VERIFIED at the time of writing — the operator run records the revision, CI run,
-image IDs, URLs and the other-sites check here.
+API tag and a truncated tarball. The second run, with the export of the accepted commit below, deployed
+the stand.
+
+**Deployed 2026-12-21** (operator run, coordinator under the owner's approval; the record that step 8
+asks for). Revision `cad619151fa0d1bc27816db016ad135974c665ce` (accepted tree `352e6bf4`, PR #45; push run
+[50917382639](https://github.com/duo-vita/duovita/actions/runs/50917382639) success, CodeQL run
+[50917382211](https://github.com/duo-vita/duovita/actions/runs/50917382211) success, pull_request run
+[50917392120](https://github.com/duo-vita/duovita/actions/runs/50917392120): 13 of 15 jobs success on the
+first attempt; the native iOS job was cancelled by GitHub for macOS runner capacity - annotation "The job
+was not acquired by Runner of type hosted even after multiple attempts" - and the CI summary job therefore
+failed; the rerun (attempt 2) ended the same way, the iOS job cancelled again after 15 minutes in the
+queue (23:16Z) and the CI summary job failed again, so native iOS on this revision is NOT VERIFIED and a
+further rerun is needed before the pull request can be merged). Images: the artifact
+`duovita-images-cad619151fa0d1bc27816db016ad135974c665ce` of that push run (SHA256SUMS OK locally and on
+the host, lock `sourceRevision` == the checkout's HEAD). Host facts: Debian 13, Docker 29.9.3 (classic
+`overlay2` store), Compose v5.7.0, Caddy 2.11.9, PostgreSQL 17.12. Procedure steps 2-4: database
+`duovita_test` owned by the login role `duovita_test` (no superuser, createdb or createrole);
+`/opt/duovita-test` with the checkout, `deploy/.env` (mode 600, the 21 stand keys) and `images/`. Step 5:
+`/etc/caddy/sites/duovita-test.caddy` plus `DUOVITA_TEST_DOMAIN/_PORT/_API_PORT` in `/etc/caddy/env`,
+"Valid configuration", reload; the three co-tenant sites of the shared host (hostnames withheld from this
+public repository; kept in the operator's notes) answered byte-identically before the change and after
+the deploy. Measurement: from the host, minutes apart, `curl -s --max-time 15 https://<site>/` as the
+status and the sha256 of the body (bash character count in brackets) - 200 / `0d1b56518bcc2d74` [1339],
+200 / `683395b76c909dfe` [12737], 200 / `214ace943166d6f2` [11051]; only the before/after equality from
+that one vantage point is claimed (a reviewer measuring from elsewhere received different bodies). Step 6:
+`APPROVAL=yes LOAD_IMAGES=yes CHECK_PUBLIC=no SYNTHETIC_AUTH_APPROVED=yes IMAGES_DIR=/opt/duovita-test/images
+ENV_FILE=/opt/duovita-test/deploy/.env bash scripts/ops/deploy-test.sh` -> exit 0: images loaded and
+retagged to `:cad619151fa0`; the lock check accepted all four role images *through the verified export
+archives* (locked manifest digests `c716e77a...`, `bb817691...`, `ce330b57...`, `f33f4f70...`; local
+config digests `b25d2423...`, `51aa7f5a...`, `925fe20e...`, `a008f5db...`); migrations exit 0 ("DuoVita
+schema is ready"); api, worker and web healthy; loopback gates ready / landing / `/app/` / deep link OK,
+OpenAPI 404. `--check` with the public gate (strict TLS through the host Caddy) -> exit 0. Steps 7-8 from
+the Internet: `/`, `/app/`, `/app/some/deep/route`, `/api/health/ready`, `/api/health/live` 200 with
+certificate verification OK (Let's Encrypt, `CN=test.duovita.ru`, valid to 2027-03-21, TLS 1.3);
+`/openapi/v1/generated.json`, `/swagger/v1/swagger.json`, `/metrics` 404; HSTS, `nosniff`,
+`X-Frame-Options DENY`, `Referrer-Policy` and `Permissions-Policy` present, no `Server` header (Caddy's
+`Via: 1.1 Caddy` is present); `http://` -> 308 `https://`; anonymous `/api/me` and `/api/worlds` 401.
+Synthetic login by the recorded owner decision: `POST /api/auth/login {"userName":"alice"}` 204 with the
+cookie `duovita.auth` (`secure; samesite=lax; httponly`) -> `/api/auth/me` 200 (alice, participant) and
+`/api/worlds` 200; unknown user 401. `AllowedHosts`: a wrong `Host` on the API's loopback port -> 400;
+through the public listener the host Caddy answers an unmatched host with an empty 200 (no site is routed,
+the API never sees that request) and refuses an unknown SNI at the TLS handshake. Container spot check on
+`duovita-test-api-1`: user `1654:1654`, read-only root, all capabilities dropped, no-new-privileges, 1 GiB
+limit. Created on the host: the four containers with their logs, the Compose project's default network,
+the volume `duovita-test_api-keys`, the loaded images, the certificate Caddy issued for the domain, the
+site file, three env lines, the database and role, `/opt/duovita-test` - nothing else; no other project's
+files, the top-level Caddyfile, `pg_hba.conf`, `listen_addresses` or UFW were changed; the superseded
+`2f06bc01` image tags were removed. NOT VERIFIED on the stand: in-browser routing under `/app/` by hand
+(deep links serve the SPA document; a real browser session is pending), the update/teardown drill, a
+database backup of `duovita_test`.
 
 **Known residuals.** (1) Cross-store image naming is handled by the archive proof described above
 (verified on the host 2026-12-21); what is NOT VERIFIED is the proof's behaviour on a *containerd*
@@ -576,9 +623,13 @@ consulted) and on any engine other than Docker 29. An `imageId` that is an image
 prod drill still compare image IDs strictly, so they would stop fail-closed on a classic-store host
 until the same proof is ported (production owner; out of this slice). (2) The router
 `basename` under `/app/` is covered by the image/Caddy checks (deep links serve the SPA document) but not
-by an automated in-browser test; it is verified by hand on the stand in work item 2. (3) The production
+by an automated in-browser test, nor by hand in a real browser on the stand (NOT VERIFIED,
+pending). (3) The production
 `scripts/ops/deploy.sh` lower-cases `AUTH_ALLOW_SYNTHETIC_AUTH` without trimming whitespace (found by
 the Issue #44 reviews); its approval guard needs the same canonicalisation in a separate change.
+(4) On the stand the synthetic password-less login also covers the seeded `admin` demo user, and the
+host Caddy applies no rate limit to `/api/*` (containers are bounded by CPU/memory limits; the shared
+PostgreSQL and disk are not) - owner follow-up: decide whether the stand needs a request rate limit.
 
 ## Backup and restore
 
@@ -769,9 +820,11 @@ self-hosted observability stack runs on the small VPS.
 - Shared-host test stand (Issue #44, 2026-12-21): the repository part (application-only
   `infra/test/compose.test.yaml`, `scripts/ops/deploy-test.sh`, the web client under `/app/`, the
   Caddy templates and their tests) is exercised locally and in CI; the deployment to the shared
-  host (`test.duovita.ru`, host PostgreSQL, public TLS, other sites unaffected) is NOT VERIFIED
-  until the operator run records its evidence in "Shared-host test stand".
-- No Linux VM, cloud provider, DNS, domain, ACME account or production secrets exist.
+  host (`test.duovita.ru`, host PostgreSQL, public TLS, other sites unaffected) is recorded in
+  "Shared-host test stand" (deployed 2026-12-21 at `cad61915`). NOT VERIFIED on the stand: in-browser
+  routing under `/app/` by hand, the update/teardown drill, a backup of `duovita_test`.
+- No Linux VM, cloud provider, production domain, production ACME account or production secrets exist
+  (the test stand's domain and its Let's Encrypt certificate exist since 2026-12-21).
 - `compose.prod.yaml` has been brought up only through the disposable production-profile drill
   (`scripts/ops/prod-drill.sh`, local Docker Desktop, 2026-12-20: deploy, strict HTTPS, synthetic
   application data, backup + restore and load PASS, latest run 110 s with jq and `IMAGES_LOCK`); it has
@@ -788,7 +841,8 @@ self-hosted observability stack runs on the small VPS.
   use `entrypoint: ["sh", "-c", "${MIGRATIONS_COMMAND}"]`.
 - Cross-engine load compatibility of the exported OCI-layout image archives (Docker Engine < 25,
   Podman) is NOT VERIFIED; see "Transferring images to a host".
-- Public TLS issuance and HTTP/3 were not tested with a real domain.
+- Public TLS issuance through the shared host's Caddy was verified for the test stand's domain
+  (`test.duovita.ru`, 2026-12-21); HTTP/3 and issuance in the production profile were not tested.
 - pgBackRest/WAL offsite backup and restore were not executed against a real provider.
 - The Ansible playbook was not executed against a host (YAML parsed; Ansible not installed).
 - OpenTofu provider is not selected; no plan/apply was run (OpenTofu not installed).
