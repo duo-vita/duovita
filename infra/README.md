@@ -463,14 +463,89 @@ request (actor `dependabot[bot]`, head ref not under `dependabot/docker/`) skips
 such a PR). Docker base-image bumps, human pull requests, pushes and `workflow_dispatch` run
 everything; to run the full workflow for a dependency pull request use
 `gh workflow run ci.yml --ref <branch>` (required before merging a major version update, for
-example a 10.x -> 11.x NuGet package). `ci-summary` derives its tolerance from the server-set
+example a GitHub Action major; see "Merging a dependency pull request" below). `ci-summary` derives its tolerance from the server-set
 event context (`github.event_name`, `github.actor`, `github.head_ref`), not from the policy job
-output, so a pull request that edits the policy script cannot make the summary accept skipped gates. The policy is verified statically and by local
-simulation only; it has not yet been exercised on a real Dependabot pull request.
+output, so a pull request that edits the policy script cannot make the summary accept skipped gates. The policy is verified statically, by local
+simulation and once on a real Dependabot pull request: PR #35 (`dependabot/docker/apps/landing/node-26.15.1-alpine`, run 50754073382,
+2026-12-21) logged `skip_heavy: false` for the docker head ref and all 14 jobs ran and passed. The cheap-gates-only path for
+`dependabot/nuget/` and `dependabot/github_actions/` head refs has not run on GitHub yet: PR #18/#19 only have runs from
+2026-12-20 that were cancelled before the policy merged (a re-run repeats the old workflow; `@dependabot rebase` triggers the current one).
 
-`.github/dependabot.yml` opens weekly update pull requests for GitHub Actions, npm, NuGet and
-Docker base images; major bumps of `dotnet/sdk` and `dotnet/aspnet` are ignored for
-`src/DuoVita.Api` and `src/DuoVita.Worker` while the project pins .NET 10.
+**Dependabot update policy (Issue #34).** `.github/dependabot.yml` runs routine version checks
+**monthly** and groups compatible minor/patch updates per ecosystem, so one pull request covers a
+coordinated set: `Microsoft.Extensions.*`, EF Core with Npgsql (`Microsoft.EntityFrameworkCore*`,
+`Npgsql*`), `Microsoft.Orleans.*`, out-of-band `Microsoft.AspNetCore.*`, `Aspire.*`, remaining NuGet
+packages, GitHub Actions, npm (production and development separately) and Docker base images. Major
+version updates are blocked for NuGet, npm, Docker and the development Compose file with
+`ignore` rules that use `update-types` only — never `versions`, because `versions` would also suppress
+Dependabot security-update pull requests. Major GitHub Action versions stay individual pull requests
+on purpose and need a full CI run before merging. Limits: 3 (Actions), 4 (npm), 5 (NuGet), 3 (Docker),
+1 (Compose) open version-update pull requests per ecosystem. Docker entries list exactly the
+directories that contain a Dockerfile (`src/DuoVita.Api`, `src/DuoVita.Worker`,
+`src/DuoVita.Migrations`, `apps/landing`, `infra/caddy`). `scripts/tests/test_dependabot_policy.py`
+locks these rules (schedule, limits, groups, no `versions`, no auto-merge options); validate a change
+with `uv run --no-project --python 3.12 python -m unittest scripts/tests/test_dependabot_policy.py`
+and, with the SchemaStore schema downloaded outside the repository,
+`DEPENDABOT_SCHEMA=<path to dependabot-2.0.json> uv run --no-project --python 3.12 --with pyyaml --with jsonschema python -m unittest scripts/tests/test_dependabot_policy.py`
+(the `--with` flags provide PyYAML and jsonschema for the reader cross-check and the schema check; without
+them those two checks are reported as skipped, never silently passed).
+
+**Security fixes are a repository setting, not a file setting.** Dependabot alerts and security updates
+are switched on under Settings > Code security (Dependency graph, Dependabot alerts, Dependabot
+security updates, grouped security updates); `dependabot.yml` cannot enable them. They were disabled on
+this repository until 2026-12-21 08:47Z (`GET /repos/duo-vita/duovita/automated-security-fixes` ->
+`enabled: false`), then switched on within the approved Issue #34 scope
+(`PUT /repos/duo-vita/duovita/vulnerability-alerts` -> 204, `PUT .../automated-security-fixes` ->
+204, read back `enabled: true`). Enabling the alerts surfaced 7 open npm alerts at once (medium:
+`css-what` x3, `glob` x2, `minimatch` x2, all transitive entries of `pnpm-lock.yaml`: `css-what` 7.0.0,
+`glob` 11.1.0, `minimatch` 10.2.6); they are not fixed by the Issue #34 change. Every fix is a major
+version jump (`css-what` -> 8.1.0, `glob` -> 13.0.7, `minimatch` -> 11.0.1), so the `npm-security` group
+(patch + minor) does not bundle them: Dependabot security updates open individual pull requests where the
+parent packages' version ranges allow the fixed version; otherwise the alert stays open until the lockfile
+is fixed with `pnpm overrides` or a parent package upgrade - a dependency change with its own approval.
+Docker images have no Dependabot security updates at all; Trivy image scans cover them.
+
+**What the major-ignore rules do and do not guarantee.** `ignore` with `update-types:
+version-update:semver-major` blocks version-update pull requests only: the Dependabot options reference
+states under `allow` that "`update-types` only affects version updates, not security updates" (the sentence
+is not restated for `ignore`), and Dependabot's security-update jobs honour only `versions` (an
+implementation detail confirmed by reading dependabot-core, not runtime-tested here).
+Dependabot alerts are never affected by `dependabot.yml`, so a security fix that needs a major version
+stays visible as an open alert and is escalated for an explicit architectural decision instead of being
+silently dropped. The first security-update run after the settings were enabled is the decisive runtime
+check of exactly this: all 7 open alerts need major fixes (see above), so security pull requests for them
+are opened despite the `*` major-ignore only if `update-types` really does not affect security jobs
+(NOT VERIFIED until that run). Because the rule matches every npm and NuGet dependency, major versions of
+non-pinned packages (test, instrumentation and tooling libraries) are hidden as well: look for them with
+`dotnet list package --outdated` and `pnpm outdated` during maintenance, or narrow the rule to the pinned
+families if those pull requests are wanted.
+
+**Merging a dependency pull request.** No dependency pull request is merged automatically. What must
+pass depends on what the pull request changes, because the CI policy skips the integration gates
+(`compose-smoke`, `k6-smoke`, Playwright e2e, image build, production drill) for every Dependabot head
+ref except `dependabot/docker/`: `dependabot/nuget/`, `dependabot/npm/`, `dependabot/github_actions/` and
+`dependabot/docker-compose/`:
+- Runtime-critical NuGet groups (`microsoft-extensions`, `ef-core-npgsql`, `orleans`,
+  `microsoft-aspnetcore-packages`, `aspire`) and the npm production group: the cheap gates alone are not
+  enough (a minor EF Core, Npgsql or Orleans bump can pass unit tests and break the real PostgreSQL or
+  silo paths). Run the full workflow first with `gh workflow run ci.yml --ref <branch>` and record the
+  run in the pull request.
+- Compose minor/patch updates (the `postgres` image in `compose.yaml`): the full run as well, because
+  its only CI consumers (`compose-smoke`, `k6-smoke`; the production drill uses its own digest-pinned
+  default in `scripts/ops/prod-drill.sh`) are skipped for `dependabot/docker-compose/` head refs.
+- NuGet catch-all and npm development groups: the cheap gates (`.NET` build and tests, web, OpenAPI
+  drift, Trivy) suffice for test, tooling and instrumentation packages; a catch-all package that runs in
+  production (for example FluentValidation, OpenTelemetry, JsonSchema.Net) gets the full run as well.
+  Docker base-image pull requests run every job anyway (the
+  CI policy keeps the heavy jobs for `dependabot/docker/` head refs).
+- GitHub Actions: every major version needs the full workflow; read the action's release notes and diff
+  first, and prefer pinning the new major by commit SHA in the same pull request (`gh workflow run
+  ci.yml --ref <branch>` executes the pull request's own workflow file with the dispatch token). Minor
+  and patch versions of actions that only heavy jobs use (`setup-java`, `gradle/actions`,
+  `upload-artifact`, `setup-buildx`) also need the full run, because the cheap gates do not exercise
+  them; other action updates are exercised by the cheap gates themselves.
+A major runtime migration (.NET 11, Node 27, PostgreSQL 18, Caddy 3) needs an owner decision and its
+own issue; remove the matching ignore rule only in that change.
 
 ## Metrics and alerts
 
@@ -489,11 +564,10 @@ self-hosted observability stack runs on the small VPS.
   (`scripts/ops/prod-drill.sh`, local Docker Desktop, 2026-12-20: deploy, strict HTTPS, synthetic
   application data, backup + restore and load PASS, latest run 110 s with jq and `IMAGES_LOCK`); it has
   never run on a real VM/host. The CI `prod-drill` job (disposable ubuntu-latest VM, AS-12 evidence)
-  is wired but NOT VERIFIED until it runs post-commit; the Linux runner branches of the drill are
-  verified by reading only and that run is their proof. The CI job compares the loaded tarball image
-  IDs itself and does not pass `IMAGES_LOCK` to the drill (the postgres image ID recorded on the build
-  runner is only known to equal the one on the drill runner once CI has run); the local drill run did
-  pass the lock.
+  has run post-commit since: `Production-profile drill (disposable VM)` success on `main` (run
+  50756189069, `a5ac576`, 2026-12-21) and on PR #35 (run 50754073382); the job logs of those runs were
+  not re-audited line by line for this README. The CI job compares the loaded tarball image IDs itself
+  and does not pass `IMAGES_LOCK` to the drill; the local drill run did pass the lock.
 - `compose.prod.yaml` `migrate` sets `command:` on an image that has an ENTRYPOINT, so the container
   actually runs `dotnet DuoVita.Migrations.dll sh -c "dotnet DuoVita.Migrations.dll"`. It works
   because the migrations entry point ignores its arguments (drill: `migrate` exited 0), but
@@ -509,13 +583,27 @@ self-hosted observability stack runs on the small VPS.
 - iOS and Android builds/device runs are not verified in this slice (mobile slices own execution).
 - Playwright e2e was not run by the infra slice (frontend/QA reports 30 passed / 4 skipped and a
   4/4 live smoke on this workstation).
-- GitHub Actions was not executed; the workflow is validated locally for YAML/structure only.
+- GitHub Actions: the full `CI` workflow (14 jobs) has run on `main` (run 50756189069 on `a5ac576`,
+  2026-12-21, success); the earlier "validated locally only" statement is superseded. See `## CI`.
+- Dependabot alerts and Dependabot security updates were disabled until 2026-12-21 08:47Z and are
+  enabled since (read back `enabled: true`). NOT VERIFIED: the first security-update run, the pull
+  requests it opens for the 7 open npm alerts (`css-what`, `glob`, `minimatch`) and their fixes; until
+  such a fix is merged Trivy and the alerts list are the gates for npm.
+- The Issue #34 `dependabot.yml` is validated offline only (SchemaStore schema, policy tests,
+  documentation semantics): the first real Dependabot run on `main` with it, the closing of the ignored
+  .NET 11 pull requests and the first grouped pull requests are NOT VERIFIED (Insights > Dependency
+  graph > Dependabot after the merge).
 - Backend `/metrics` or OTLP exporter is not implemented/verified (owner: backend).
 - `src/**/Dockerfiles` use mutable .NET base tags (`sdk:10.0`, `aspnet:10.0`); digest pinning is
   backend-owned. `apps/landing/Dockerfile` is digest-pinned.
 - NuGet lock-file gap: no `packages.lock.json`, no `RestorePackagesWithLockFile`/`RestoreLockedMode`
   (backend owner).
-- Non-Trivy actions use major tags; residual risk accepted.
+- Non-Trivy actions use major tags; residual risk accepted. Dependabot's major-version pull
+  requests for those actions (#8, #12, #14, #15, #16) need an owner decision each; `actions/checkout@v4`
+  is forced to Node 24 by the runner (`##[warning]Node.js 20 is deprecated ... actions/checkout@v4`, run
+  50754073382, job `CI job policy`). New version-update pull requests for those ecosystems are queued
+  behind the open ones: 5 action pull requests are open against the new limit of 3 and 10 NuGet pull
+  requests against the limit of 5.
 - The production landing vhost (deployed separately) must apply the same error routing:
   `handle_errors { @en path /en/*; rewrite @en /en/404.html; rewrite * /404.html; file_server }`.
 - Silo port exposure remains possible from Caddy through the shared frontend network (Docker
