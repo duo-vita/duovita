@@ -209,6 +209,22 @@ class PublicRepositoryHardeningTests(unittest.TestCase):
                 self.assertIn(command, text, f"{path} lacks the verification command {command}")
             self.assertRegex(text, r"(?i)no automatic implementation on issue events|never be assigned by an agent|Do not launch work automatically")
 
+    def test_dependency_review_runs_only_for_pull_requests_with_a_read_only_token(self):
+        body = jobs(self.ci)["dependency-review"]
+        self.assertEqual(block_value(body, "if"), "github.event_name == 'pull_request'")
+        self.assertEqual(job_permissions(body), {"contents": "read"})
+        text = "\n".join(body)
+        self.assertNotIn("secrets.", text)
+        self.assertNotIn("checkout@", text, "dependency review reads the Dependency graph API, no checkout is needed")
+        # The documented gate: HIGH and CRITICAL advisories, no licence gating, no PR comment.
+        self.assertIn("fail-on-severity: high", text)
+        self.assertIn("license-check: false", text)
+        self.assertIn("comment-summary-in-pr: never", text)
+        summary = jobs(self.ci)["ci-summary"]
+        self.assertIn("dependency-review", block_value(summary, "needs"))
+        # Outside pull requests the job is skipped and only that skip is accepted by the summary.
+        self.assertIn('($job.key == "native-ios" or $job.key == "dependency-review")', "\n".join(summary))
+
 
 if __name__ == "__main__":
     unittest.main()
