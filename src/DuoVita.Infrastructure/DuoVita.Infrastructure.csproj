@@ -9,6 +9,8 @@
 	<ProjectReference Include="..\DuoVita.Domain\DuoVita.Domain.csproj" />
 	<ProjectReference Include="..\DuoVita.Contracts\DuoVita.Contracts.csproj" />
 	<PackageReference Include="Microsoft.EntityFrameworkCore" />
+	<!-- Direct reference: without it restore picks Relational 10.0.15 (Npgsql range) while Design 10.0.16 compiles Migrations against 10.0.16, and the published image fails to load it. -->
+	<PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
 	<PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
 	<PackageReference Include="Npgsql" />
 	<PackageReference Include="Microsoft.Orleans.Server" />

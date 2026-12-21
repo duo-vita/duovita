@@ -786,7 +786,9 @@ self-hosted observability stack runs on the small VPS.
   until such a fix is merged Trivy, the dependency review and the alerts list are the npm gates.
 - The Issue #34 `dependabot.yml` was validated offline (SchemaStore schema, policy tests) and has
   run for real since: grouped pull requests were opened from it (#38, #39 and #41 between 11:09Z
-  and 11:17Z on 2026-12-21; #41 `nuget-minor-patch` remains open, the other two were closed),
+  and 11:17Z on 2026-12-21; #41 `nuget-minor-patch` was merged later that day as 760d449e - its
+  partial EF Core bump is the incident recorded under the NuGet lock-file gap below - and the other
+  two were closed),
   Dependabot rewrote the SHA pins in #8/#14/#15/#16 from the `github-actions`
   ecosystem (2026-12-21 12:50Z), closed #12 (gradle/actions 4 -> 6) after the pin change and did
   not reopen the ignored .NET 11 pull requests. NOT VERIFIED: whether `ignore.update-types` also
@@ -799,7 +801,24 @@ self-hosted observability stack runs on the small VPS.
 - `src/**/Dockerfiles` use mutable .NET base tags (`sdk:10.0`, `aspnet:10.0`); digest pinning is
   backend-owned. `apps/landing/Dockerfile` is digest-pinned.
 - NuGet lock-file gap: no `packages.lock.json`, no `RestorePackagesWithLockFile`/`RestoreLockedMode`
-  (backend owner).
+  (backend owner). This gap let a partial bump break `main` on 2026-12-21: Dependabot #41 pinned
+  `Microsoft.EntityFrameworkCore`/`.Design` to 10.0.16 while nothing pinned
+  `Microsoft.EntityFrameworkCore.Relational`; the Npgsql provider accepts `Relational >= 10.0.15` and
+  EF Core 10.0.16 does not depend on Relational, so `dotnet publish` shipped Relational 10.0.15 for the
+  API and worker images while `DuoVita.Migrations.dll` (compiled through Design 10.0.16) references
+  10.0.16 - the API exited 139 at startup with `FileNotFoundException`. `dotnet build`/`dotnet test`
+  stayed green because MSBuild only warned (200 `MSB3277` lines, "Found conflicts between different
+  versions of `Microsoft.EntityFrameworkCore.Relational`", in run 50884009099 job ".NET build and tests";
+  the Docker build logs showed the same warnings) and the in-process test host binds the 10.0.15 file
+  even against the 10.0.16.0 reference - only the published app's host enforces the version, so an
+  in-process cold-start test does not catch this class of defect. Mitigated in PR #45 by pinning
+  Relational centrally in `Directory.Packages.props` and referencing it directly from
+  `DuoVita.Infrastructure` (every project whose graph contains Relational now resolves 10.0.16 and the
+  warnings are gone). Follow-ups for the backend owner: fail the build on MSB3277
+  (`-warnaserror:MSB3277`); enable `CentralPackageTransitivePinningEnabled` so a partial bump fails
+  restore with NU1109; NuGet lock files in locked mode make the resolved graph explicit and force a
+  reviewed regeneration, but a regenerated lock alone records the split instead of rejecting it - the
+  pin or the MSB3277 gate must still reject inconsistency.
 - Actions are pinned to commit SHAs (Issue #40). Dependabot's major-version pull requests for
   those actions (#8, #12, #14, #15, #16) need an owner decision each; `actions/checkout` v4
   is forced to Node 24 by the runner (`##[warning]Node.js 20 is deprecated ... actions/checkout@v4`, run
