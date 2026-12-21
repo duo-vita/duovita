@@ -20,7 +20,7 @@
 	<PackageVersion Include="Aspire.Hosting.PostgreSQL" Version="17.0.2" />
 
 	<!-- EF Core / Npgsql -->
-	<PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.15" />
+	<PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.16" />
 	<PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15" />
 	<PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
 	<PackageVersion Include="Npgsql" Version="10.0.4" />

@@ -6,6 +6,7 @@
 	<Description>EF Core migrations and idempotent startup runner for the DuoVita schema.</Description>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore" />
 	<ProjectReference Include="..\DuoVita.Infrastructure\DuoVita.Infrastructure.csproj" />
 	<PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
     <PackageReference Include="Microsoft.Extensions.Logging" />
