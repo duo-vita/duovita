@@ -106,8 +106,9 @@ def require_private_delivery_project(project, action):
 def board_view(number):
     """Create the Kanban view unless it exists; never reconfigures an existing view.
 
-    Grouping by Delivery Stage has no API input (the view configuration accepts visible fields
-    only) and stays a manual step in the project UI, as does making the view the default one.
+    Choosing Delivery Stage as the column field has no API input (the view configuration accepts
+    visible fields only) and stays a manual step in the project UI, as does making the view the
+    default one.
     Run setup once at a time: concurrent runs could both create the view.
     """
     project = gh("project", "view", number, "--owner", OWNER, "--format", "json", json_output=True)
@@ -203,7 +204,7 @@ def setup():
     sync_all(number)
     board_view(number)
     print(f"Project: https://github.com/orgs/{OWNER}/projects/{number}")
-    print(f"In the project UI open view {CFG.get('boardViewTitle')!r}: Group by -> Delivery Stage (no API for grouping); "
+    print(f"In the project UI open view {CFG.get('boardViewTitle')!r}: View -> Column field -> Delivery Stage (no API for the column field); "
           "optionally set it as the default view. See delivery.md.")
 
 def sync(number, project_number):

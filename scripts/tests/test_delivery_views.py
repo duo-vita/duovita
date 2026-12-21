@@ -187,7 +187,7 @@ class BoardViewTests(unittest.TestCase):
         self.assertEqual(order, ["link", "variable", "sync", "project-view", "board-view"],
                          "a view failure must not leave the variable/sync undone")
         self.assertEqual(fake.mutations[0][1]["name"], TITLE)
-        self.assertIn("Group by -> " + STAGE, out.getvalue())
+        self.assertIn("View -> Column field -> " + STAGE, out.getvalue())
         self.assertIn(f"https://github.com/orgs/{d.OWNER}/projects/{PROJECT['number']}", out.getvalue())
 
     def test_setup_refuses_an_existing_public_or_unconfirmed_project(self):
