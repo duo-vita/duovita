@@ -20,8 +20,9 @@ env:
   # Synthetic CI-only value; never a real credential.
   POSTGRES_PASSWORD: ci-only-synthetic-not-a-secret
 
-# CI budget rule (Issue #27, D1). GitHub Free includes 2,000 Actions minutes per month and bills macOS at 10x,
-# so a Dependabot dependency PR (actor dependabot[bot], head ref not under dependabot/docker/) skips the heavy
+# CI budget rule (Issue #27, D1; kept after the repository became public, Issue #40 - standard runners are
+# free for public repositories, the skip still bounds queue time and log volume). A Dependabot dependency PR
+# (actor dependabot[bot], head ref not under dependabot/docker/) skips the heavy
 # jobs: e2e, compose-smoke, k6-smoke, native-android, native-ios, docker-build, prod-drill. The `policy` job
 # (scripts/ci_job_policy.py) decides and fails open: every other run is complete, and Docker base-image bumps
 # still build and drill the images. The cheap gates (agent-catalog, dotnet, web, openapi-drift, trivy) and
@@ -34,7 +35,7 @@ jobs:
     outputs:
       skip_heavy: ${{ steps.policy.outputs.skip_heavy }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - name: Decide whether heavy jobs may be skipped (Dependabot dependency PRs only)
@@ -43,15 +44,19 @@ jobs:
         # jq is preinstalled on ubuntu runners and already used by prod-drill and ci-summary.
         run: |
           decision="$(python3 scripts/ci_job_policy.py)"
-          echo "$decision"
-          echo "skip_heavy=$(printf '%s\n' "$decision" | jq -r '.skip_heavy')" >> "$GITHUB_OUTPUT"
+          # The decision text comes from a pull-request-editable script and is never echoed into the step
+          # log (workflow-command spoofing); only the normalised boolean below is exported.
+          # Boolean normalisation: a pull request can edit scripts/ci_job_policy.py, so its output is untrusted.
+          normalised="$(printf '%s\n' "$decision" | jq -r '.skip_heavy == true')"
+          echo "skip_heavy=$normalised"
+          echo "skip_heavy=$normalised" >> "$GITHUB_OUTPUT"
 
   agent-catalog:
     name: Agent catalog
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - name: Validate agent profiles
@@ -66,10 +71,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
       - name: Restore
@@ -83,7 +88,7 @@ jobs:
           --results-directory ./test-results/dotnet
       - name: Upload test results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: dotnet-test-results
           path: test-results/dotnet/
@@ -94,13 +99,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: ${{ env.PNPM_VERSION }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -114,7 +119,7 @@ jobs:
         run: pnpm -r build
       - name: Upload web build and test output
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: web-artifacts
           path: |
@@ -131,13 +136,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: ${{ env.PNPM_VERSION }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -163,7 +168,7 @@ jobs:
         run: pnpm --filter @duovita/client exec playwright test e2e/live-api-smoke.spec.ts
       - name: Upload Playwright report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: playwright-report
           path: |
@@ -177,7 +182,7 @@ jobs:
         run: docker compose logs --no-color > compose-e2e.log
       - name: Upload compose logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: compose-e2e-logs
           path: compose-e2e.log
@@ -191,14 +196,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - name: Regenerate and diff OpenAPI
         run: bash scripts/ops/openapi-drift.sh
       - name: Upload OpenAPI diff artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: openapi-drift
           path: |
@@ -217,10 +222,10 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - name: Build every Dockerfile (no push)
         run: bash scripts/ops/ci-docker-build.sh
       - name: Trivy image scan (API)
@@ -236,7 +241,7 @@ jobs:
           output: trivy-api.sarif
       - name: Upload API image SARIF
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: trivy-api-sarif
           path: trivy-api.sarif
@@ -250,7 +255,7 @@ jobs:
           exit-code: "0"
       - name: Upload API SBOM
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: sbom-api
           path: sbom-api.spdx.json
@@ -269,7 +274,7 @@ jobs:
           output: trivy-worker.sarif
       - name: Upload Worker image SARIF
         if: always() && hashFiles('src/DuoVita.Worker/Dockerfile') != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: trivy-worker-sarif
           path: trivy-worker.sarif
@@ -287,7 +292,7 @@ jobs:
           output: trivy-landing.sarif
       - name: Upload Landing image SARIF
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: trivy-landing-sarif
           path: trivy-landing.sarif
@@ -305,7 +310,7 @@ jobs:
           output: trivy-migrations.sarif
       - name: Upload Migrations image SARIF
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: trivy-migrations-sarif
           path: trivy-migrations.sarif
@@ -324,7 +329,7 @@ jobs:
           output: trivy-caddy.sarif
       - name: Upload Caddy image SARIF
         if: always() && hashFiles('infra/caddy/Dockerfile') != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: trivy-caddy-sarif
           path: trivy-caddy.sarif
@@ -334,7 +339,7 @@ jobs:
         # FR-005 immutable images = exported tarballs + sha256 + image ID (no registry).
         run: bash scripts/ops/ci-docker-export.sh
       - name: Upload immutable image artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: duovita-images-${{ github.sha }}
           path: build/images/
@@ -348,7 +353,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - name: Validate Compose
@@ -365,7 +370,7 @@ jobs:
         run: docker compose logs --no-color > compose-smoke.log
       - name: Upload logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: compose-smoke-logs
           path: compose-smoke.log
@@ -381,7 +386,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - name: Start synthetic stack
@@ -401,7 +406,7 @@ jobs:
             grafana/k6:1.0.0@sha256:f21270290d702cbf0a7d6ba5d7ed100b63bcb233b558b885ed787547b3488279 run --summary-export=/results/k6-summary.json /scripts/smoke.js
       - name: Upload k6 summary
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: k6-smoke-summary
           path: test-results/k6/
@@ -417,7 +422,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - name: Trivy filesystem vulnerability scan of lockfiles (gate on HIGH,CRITICAL)
@@ -452,17 +457,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: ${{ env.PNPM_VERSION }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: '21'
@@ -472,13 +477,13 @@ jobs:
         run: pnpm -r build
       - name: Sync Capacitor Android project
         run: pnpm --filter @duovita/client exec cap sync android
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
       - name: Assemble Debug APK (runner's preinstalled Android SDK; AGP may auto-download missing packages)
         working-directory: apps/client/android
         run: ./gradlew assembleDebug --no-daemon
       - name: Upload Debug APK
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: android-debug-apk
           path: apps/client/android/app/build/outputs/apk/debug/
@@ -486,7 +491,7 @@ jobs:
 
   native-ios:
     name: Native iOS build (simulator)
-    # macOS minutes bill at 10x on the GitHub Free plan, so feature-branch pushes skip this job;
+    # macOS runners were billed at 10x while the repository was private, so feature-branch pushes skip this job;
     # it runs on pull_request, workflow_dispatch and pushes to main. It is also skipped when the policy job
     # asks for it (Dependabot dependency PRs). ci-summary tolerates 'skipped' for this job and for heavy jobs
     # that the policy job asked to skip; any other 'skipped' fails the summary.
@@ -495,13 +500,13 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: ${{ env.PNPM_VERSION }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
@@ -518,7 +523,7 @@ jobs:
           -derivedDataPath apps/client/ios/build CODE_SIGNING_ALLOWED=NO build
       - name: Upload xcodebuild logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ios-build-logs
           path: apps/client/ios/build/Logs
@@ -533,11 +538,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - name: Download immutable image artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: duovita-images-${{ github.sha }}
           path: build/images
@@ -579,7 +584,7 @@ jobs:
         run: bash scripts/ops/prod-drill.sh
       - name: Upload drill evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: prod-drill
           path: test-results/prod-drill/
@@ -601,8 +606,10 @@ jobs:
         # that context, a failed or a cancelled job, and a failed policy job all fail the summary.
         env:
           DEPENDABOT_DEPENDENCY_PR: ${{ github.event_name == 'pull_request' && github.actor == 'dependabot[bot]' && !startsWith(github.head_ref, 'dependabot/docker/') }}
+          # Passed through the environment, never interpolated into the script (job outputs are untrusted input).
+          NEEDS_JSON: ${{ toJSON(needs) }}
         run: |
-          echo '${{ toJSON(needs) }}' | jq -e --arg dependencyPr "$DEPENDABOT_DEPENDENCY_PR" '
+          printf '%s' "$NEEDS_JSON" | jq -e --arg dependencyPr "$DEPENDABOT_DEPENDENCY_PR" '
             . as $needs
             | ["e2e", "compose-smoke", "k6-smoke", "native-android", "native-ios", "docker-build", "prod-drill"] as $heavy
             | to_entries

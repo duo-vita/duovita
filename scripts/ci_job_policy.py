@@ -1,11 +1,14 @@
 """CI job policy: decide whether the expensive CI jobs may be skipped for this run.
 
-Issue #27 (D1, CI budget). The GitHub Free plan includes 2,000 Actions minutes per month and bills
-macOS runners at 10x. Twenty open Dependabot pull requests each queued a full CI run (five Docker
-builds, the production drill, the Android build and the macOS iOS build); the queue starved the
-default-branch run and would have exhausted the quota. This module implements one deterministic
-rule so .github/workflows/ci.yml can skip the heavy jobs for dependency pull requests while every
-other run stays complete.
+Issue #27 (D1, CI budget). While the repository was private, the GitHub Free plan included 2,000
+Actions minutes per month and billed macOS runners at 10x; twenty open Dependabot pull requests
+each queued a full CI run (five Docker builds, the production drill, the Android build and the
+macOS iOS build), the queue starved the default-branch run and exhausted the quota. The rule is
+kept after the repository became public (Issue #40): standard GitHub-hosted minutes are free for
+public repositories, but the skip still bounds queue time, runner concurrency and log volume.
+This module implements one deterministic rule so .github/workflows/ci.yml can skip the heavy
+jobs for dependency pull requests while every other run stays complete. The workflow normalises
+the printed value to a boolean before using it, because a pull request can edit this file.
 
 Rule (evaluated by the ``policy`` job, which exposes the result as the job output ``skip_heavy``):
 
