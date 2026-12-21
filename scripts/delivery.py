@@ -5,6 +5,7 @@ import argparse
 import json
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -13,10 +14,28 @@ REPO, OWNER = CFG["repository"], CFG["owner"]
 STAGES = {slug: title for slug, title, _ in CFG["stages"]}
 
 def gh(*args, json_output=False, data=None):
+    # Every failure exits with an actionable message instead of a traceback (see docs/engineering/delivery.md).
     cmd = ["gh", *map(str, args)]
-    result = subprocess.run(cmd, input=json.dumps(data) if data is not None else None,
-                            stdout=subprocess.PIPE, text=True, encoding="utf-8", check=True)
-    return json.loads(result.stdout) if json_output else result.stdout.strip()
+    shown = " ".join(cmd)
+    try:
+        result = subprocess.run(cmd, input=json.dumps(data) if data is not None else None,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                encoding="utf-8", check=True)
+    except FileNotFoundError:
+        raise SystemExit(f"'{shown}': gh (GitHub CLI) was not found on PATH. Install it from "
+                         "https://cli.github.com or add its directory to PATH, then retry.") from None
+    except subprocess.CalledProcessError as exc:
+        raise SystemExit(f"'{shown}' failed with exit code {exc.returncode}.\n"
+                         f"{(exc.stderr or '').strip()}") from None
+    if result.stderr:
+        # gh warnings printed by successful calls stay visible.
+        sys.stderr.write(result.stderr)
+    if not json_output:
+        return result.stdout.strip()
+    try:
+        return json.loads(result.stdout)
+    except json.JSONDecodeError as exc:
+        raise SystemExit(f"'{shown}' did not return JSON ({exc}). Output:\n{result.stdout.strip()[:1000]}") from None
 
 def ensure_labels():
     existing = {x["name"] for x in gh("label","list","--repo",REPO,"--limit",1000,

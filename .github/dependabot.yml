@@ -20,14 +20,26 @@ updates:
     open-pull-requests-limit: 10
 
   # Docker base images. Entries without a Dockerfile are ignored by Dependabot.
+  # The project pins .NET 10 (global.json: sdk 10.0.405 with rollForward latestFeature; net10.0 target frameworks),
+  # so major bumps of the dotnet/sdk and dotnet/aspnet base images are ignored for Api and Worker until the SDK moves.
   - package-ecosystem: docker
     directory: "src/DuoVita.Api"
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: "dotnet/sdk"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "dotnet/aspnet"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: docker
     directory: "src/DuoVita.Worker"
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: "dotnet/sdk"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "dotnet/aspnet"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: docker
     directory: "apps/client"
     schedule:

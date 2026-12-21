@@ -1,6 +1,13 @@
 """Offline delivery helper checks; no network or credentials."""
+import contextlib
 import importlib.util
+import io
+import os
+import sys
+import subprocess
+import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 from pathlib import Path
 
@@ -52,6 +59,58 @@ class DeliveryTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 d.move(123,"product-acceptance"," ")
             gh.assert_not_called()
+    def test_gh_missing_from_path_is_actionable(self):
+        stderr = io.StringIO()
+        with patch.object(d.subprocess,"run",side_effect=FileNotFoundError("gh")), contextlib.redirect_stderr(stderr):
+            with self.assertRaises(SystemExit) as ctx:
+                d.gh("label","list")
+        message = str(ctx.exception)
+        self.assertIn("gh label list",message)
+        self.assertIn("GitHub CLI",message)
+        self.assertIn("PATH",message)
+        self.assertNotIn("Traceback",message+stderr.getvalue())
+    def test_gh_failure_reports_command_and_stderr_without_traceback(self):
+        failure = subprocess.CalledProcessError(1,["gh","project","list"],
+                                                stderr="token has not been granted the required scopes: ['read:project']")
+        stderr = io.StringIO()
+        with patch.object(d.subprocess,"run",side_effect=failure), contextlib.redirect_stderr(stderr):
+            with self.assertRaises(SystemExit) as ctx:
+                d.gh("project","list","--format","json",json_output=True)
+        message = str(ctx.exception)
+        self.assertIn("gh project list --format json",message)
+        self.assertIn("exit code 1",message)
+        self.assertIn("['read:project']",message)
+        self.assertNotIn("Traceback",message+stderr.getvalue())
+    def test_gh_unparseable_json_is_actionable(self):
+        reply = SimpleNamespace(stdout="<html>not json</html>",stderr="")
+        with patch.object(d.subprocess,"run",return_value=reply):
+            with self.assertRaises(SystemExit) as ctx:
+                d.gh("project","list",json_output=True)
+        message = str(ctx.exception)
+        self.assertIn("gh project list",message)
+        self.assertIn("JSON",message)
+        self.assertIn("not json",message)
+    def test_gh_forwards_stderr_of_successful_calls(self):
+        reply = SimpleNamespace(stdout='[]',stderr='warning: something to keep visible\n')
+        stderr = io.StringIO()
+        with patch.object(d.subprocess,"run",return_value=reply), contextlib.redirect_stderr(stderr):
+            self.assertEqual(d.gh("label","list",json_output=True),[])
+        self.assertIn('something to keep visible',stderr.getvalue())
+    def test_gh_still_returns_parsed_and_plain_output(self):
+        reply = SimpleNamespace(stdout='[{"name":"stage:ideas"}]',stderr="")
+        with patch.object(d.subprocess,"run",return_value=reply):
+            self.assertEqual(d.gh("label","list",json_output=True),[{"name":"stage:ideas"}])
+            reply.stdout = "  ok\n"
+            self.assertEqual(d.gh("api","x"),"ok")
+    def test_cli_without_gh_prints_a_message_not_a_traceback(self):
+        # Process-level check (review finding F3): assertRaises(SystemExit) cannot prove that no traceback is printed.
+        env = dict(os.environ)
+        with tempfile.TemporaryDirectory() as empty_path:
+            env["PATH"] = empty_path
+            proc = subprocess.run([sys.executable, str(path), "labels"], env=env, capture_output=True, text=True, check=False)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertNotIn("Traceback", proc.stderr)
+        self.assertIn("GitHub CLI", proc.stderr)
 
 if __name__=="__main__":
     unittest.main()

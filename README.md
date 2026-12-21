@@ -1,17 +1,17 @@
 # DuoVita
 Социальная кооперативная игра для знакомств: попробуйте совместную жизнь до решения о реальных отношениях.
 
-**Статус:** инженерный bootstrap, не готовый MVP. Первый вертикальный срез и полный build/deploy — задачи спецификации 001. Демонстрация не предназначена для реальных пользовательских данных.
+**Статус:** платформенный фундамент ([specs/001-platform-foundation](specs/001-platform-foundation/spec.md)) реализован и слит в main как инженерный базовый уровень; это ещё не продуктовый MVP, а часть проверок фундамента остаётся открытой (см. его tasks.md). Демонстрация использует только синтетические данные и не предназначена для реальных пользовательских данных.
 
 ## Начало работы
-1. Windows: Visual Studio 2026 с ASP.NET/web, .NET 10 SDK, GitHub Copilot; PowerShell 7, uv, Node LTS, pnpm, Docker с Linux containers. Android Studio для Android, macOS/Xcode для iOS.
+1. Windows: Visual Studio 2026 с ASP.NET/web и GitHub Copilot; .NET SDK 10 (версия из `global.json` — 10.0.405), установленный системно, а не user-local; GitHub CLI (`gh`); PowerShell 7, uv, Node LTS, pnpm, Docker с Linux containers. Android Studio для Android, macOS/Xcode для iOS. Опционально: Copilot CLI и Codex CLI (`npm install -g @github/copilot @openai/codex`).
 2. Клонировать репозиторий; выполнить `pwsh -File scripts/bootstrap.ps1`. Скрипт ставит закреплённый Spec Kit и обе интеграции, сохраняя конституцию. Проверить diff.
-3. Открыть репозиторий и DuoVita.slnx в Visual Studio 2026 с актуальной средой Copilot Chat; первоначально доступен минимальный API и статическая демонстрация через Compose.
+3. Открыть репозиторий и DuoVita.slnx в Visual Studio 2026 с актуальной средой Copilot Chat (IDE собирает решение только при системно установленном SDK из `global.json`; в CLI — `dotnet build DuoVita.slnx`); демонстрация через Compose описана ниже.
 4. Открыть Copilot Agent Mode, выбрать **Autonomous Delivery** и передать: «Возьми Issue #1 и specs/001-platform-foundation. Проверь текущее состояние, исполни утверждённые задачи SDD; делегируй независимые задачи профильным агентам параллельно, интегрируй результаты, пройди независимую инженерную приёмку и подготовь PR. Не меняй утверждённые требования». Если IDE не поддерживает делегирование, используй Copilot CLI в режиме `/fleet` с тем же агентом. См. [порядок работы](docs/engineering/agents.md).
 5. PM работает через ChatGPT → Codex → Spec Kit → PR требований; разработка Copilot с параллельным делегированием; обязательная независимая инженерная приёмка Copilot Acceptance Engineer внутри In Development до коммита (локальный Git hook); после коммита и успешного CI — прямой переход на независимую продуктовую приёмку PM/Codex на staging. Слияние и релиз утверждает человек.
 
 ## Демонстрация
-Скопировать .env.example в .env, установить локальный пароль БД, выполнить `docker compose up --build -d`; открыть http://localhost:8080 и /api/health. Это только smoke scaffold, не готовые Orleans/EF/Aspire/React приложения. Не публиковать в интернет.
+Скопировать .env.example в .env, установить локальный пароль БД, выполнить `docker compose up --build -d`; открыть http://localhost:8080 и /api/health. Compose собирает из исходников и запускает PostgreSQL, API (REST и SignalR, Orleans-сило с хранением в PostgreSQL; при старте применяются миграции EF Core), worker (обработка outbox, подключается к сило `api:30000`) и web (Caddy со статическим лендингом Astro RU/EN и прокси на API; порт публикуется только на `127.0.0.1:8080`). Миграция создаёт синтетические аккаунты: alice и bob — участники мира `demo-world-1`, mallory — участник без мира, admin — роль admin. Синтетический вход `POST /api/auth/login` с `{"userName":"alice"}` (cookie-сессия без пароля) работает только потому, что dev-стек запущен в Development (`AllowSyntheticAuth`); в production-кандидате он по умолчанию выключен (403). React-клиент `apps/client` Compose не запускается (он запускается отдельно через pnpm). Данные только синтетические; не публиковать в интернет. Production-кандидат описан в [infra/README.md](infra/README.md).
 ## Документы
 - [Конституция](.specify/memory/constitution.md)
 - [Архитектура](docs/architecture/overview.md)
