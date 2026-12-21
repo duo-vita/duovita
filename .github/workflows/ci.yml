@@ -88,7 +88,7 @@ jobs:
           --results-directory ./test-results/dotnet
       - name: Upload test results
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dotnet-test-results
           path: test-results/dotnet/
@@ -119,7 +119,7 @@ jobs:
         run: pnpm -r build
       - name: Upload web build and test output
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: web-artifacts
           path: |
@@ -168,7 +168,7 @@ jobs:
         run: pnpm --filter @duovita/client exec playwright test e2e/live-api-smoke.spec.ts
       - name: Upload Playwright report
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-report
           path: |
@@ -182,7 +182,7 @@ jobs:
         run: docker compose logs --no-color > compose-e2e.log
       - name: Upload compose logs
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: compose-e2e-logs
           path: compose-e2e.log
@@ -203,7 +203,7 @@ jobs:
         run: bash scripts/ops/openapi-drift.sh
       - name: Upload OpenAPI diff artifacts
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: openapi-drift
           path: |
@@ -241,7 +241,7 @@ jobs:
           output: trivy-api.sarif
       - name: Upload API image SARIF
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: trivy-api-sarif
           path: trivy-api.sarif
@@ -255,7 +255,7 @@ jobs:
           exit-code: "0"
       - name: Upload API SBOM
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sbom-api
           path: sbom-api.spdx.json
@@ -274,7 +274,7 @@ jobs:
           output: trivy-worker.sarif
       - name: Upload Worker image SARIF
         if: always() && hashFiles('src/DuoVita.Worker/Dockerfile') != ''
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: trivy-worker-sarif
           path: trivy-worker.sarif
@@ -292,7 +292,7 @@ jobs:
           output: trivy-landing.sarif
       - name: Upload Landing image SARIF
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: trivy-landing-sarif
           path: trivy-landing.sarif
@@ -310,7 +310,7 @@ jobs:
           output: trivy-migrations.sarif
       - name: Upload Migrations image SARIF
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: trivy-migrations-sarif
           path: trivy-migrations.sarif
@@ -329,7 +329,7 @@ jobs:
           output: trivy-caddy.sarif
       - name: Upload Caddy image SARIF
         if: always() && hashFiles('infra/caddy/Dockerfile') != ''
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: trivy-caddy-sarif
           path: trivy-caddy.sarif
@@ -339,7 +339,7 @@ jobs:
         # FR-005 immutable images = exported tarballs + sha256 + image ID (no registry).
         run: bash scripts/ops/ci-docker-export.sh
       - name: Upload immutable image artifacts
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: duovita-images-${{ github.sha }}
           path: build/images/
@@ -370,7 +370,7 @@ jobs:
         run: docker compose logs --no-color > compose-smoke.log
       - name: Upload logs
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: compose-smoke-logs
           path: compose-smoke.log
@@ -406,7 +406,7 @@ jobs:
             grafana/k6:1.0.0@sha256:f21270290d702cbf0a7d6ba5d7ed100b63bcb233b558b885ed787547b3488279 run --summary-export=/results/k6-summary.json /scripts/smoke.js
       - name: Upload k6 summary
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: k6-smoke-summary
           path: test-results/k6/
@@ -483,7 +483,7 @@ jobs:
         run: ./gradlew assembleDebug --no-daemon
       - name: Upload Debug APK
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-debug-apk
           path: apps/client/android/app/build/outputs/apk/debug/
@@ -523,7 +523,7 @@ jobs:
           -derivedDataPath apps/client/ios/build CODE_SIGNING_ALLOWED=NO build
       - name: Upload xcodebuild logs
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ios-build-logs
           path: apps/client/ios/build/Logs
@@ -584,7 +584,7 @@ jobs:
         run: bash scripts/ops/prod-drill.sh
       - name: Upload drill evidence
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: prod-drill
           path: test-results/prod-drill/
