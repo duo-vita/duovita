@@ -4,6 +4,7 @@
   "projectTitle": "DuoVita Delivery",
   "stageField": "Delivery Stage",
   "priorityField": "Delivery Priority",
+  "boardViewTitle": "Delivery Board",
   "stages": [
     [
       "ideas",

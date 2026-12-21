@@ -92,6 +92,65 @@ def field(number, name, options, create=False):
         raise SystemExit(f"Project field {name!r} missing or incompatible; do not overwrite existing data.")
     return matches[0]
 
+BOARD_FILTER = "is:open"
+BOARD_VISIBLE_FIELDS = ("Labels", "Assignees", "Linked pull requests")
+
+def graphql(query, **variables):
+    return gh("api", "graphql", "--input", "-", data={"query": query, "variables": variables}, json_output=True)
+
+def require_private_delivery_project(project, action):
+    # Fail closed: only a project whose visibility gh reports as private may be used.
+    if project.get("public") is not False or project["title"] != CFG["projectTitle"]:
+        raise SystemExit(f"Unexpected or public project; refusing to {action}.")
+
+def board_view(number):
+    """Create the Kanban view unless it exists; never reconfigures an existing view.
+
+    Choosing Delivery Stage as the column field has no API input (the view configuration accepts
+    visible fields only) and stays a manual step in the project UI, as does making the view the
+    default one.
+    Run setup once at a time: concurrent runs could both create the view.
+    """
+    project = gh("project", "view", number, "--owner", OWNER, "--format", "json", json_output=True)
+    require_private_delivery_project(project, "configure project views")
+    title = CFG.get("boardViewTitle")
+    if not title:
+        raise SystemExit(".github/delivery.json: boardViewTitle (name of the Kanban view) is missing; do not continue.")
+    views = graphql("query($id:ID!){ node(id:$id){ ... on ProjectV2 { views(first:100){ totalCount nodes{ name } } } } }",
+                    id=project["id"])["data"]["node"]["views"]
+    names = [view["name"].lower() for view in views["nodes"]]
+    if views["totalCount"] > len(names):
+        raise SystemExit("Project has more than 100 views; create the board view manually.")
+    if title.lower() in names:
+        return None
+    fields = gh("project", "field-list", number, "--owner", OWNER, "--limit", 100, "--format", "json", json_output=True)["fields"]
+    by_name = {field["name"]: field["id"] for field in fields}
+    wanted = ("Title", CFG["stageField"], CFG["priorityField"], *BOARD_VISIBLE_FIELDS)
+    missing = [name for name in wanted if name not in by_name]
+    if missing:
+        raise SystemExit(f"Project fields missing for the board view: {missing}; do not continue.")
+    view = graphql(
+        "mutation($input:CreateProjectV2ViewInput!){ createProjectV2View(input:$input){ projectV2View{ id } } }",
+        input={"projectId": project["id"], "name": title, "layout": "BOARD_LAYOUT",
+               "configuration": {"visibleFieldIds": [by_name[name] for name in wanted]}}
+    )["data"]["createProjectV2View"]["projectV2View"]
+    try:
+        # The create input has no filter field (schema), so it is a second mutation.
+        graphql("mutation($input:UpdateProjectV2ViewInput!){ updateProjectV2View(input:$input){ projectV2View{ id } } }",
+                input={"viewId": view["id"], "filter": BOARD_FILTER})
+    except BaseException as failure:
+        # Roll back the half-configured view so that the next run creates it again instead of
+        # leaving an unfiltered board behind; then surface the original failure.
+        try:
+            graphql("mutation($input:DeleteProjectV2ViewInput!){ deleteProjectV2View(input:$input){ clientMutationId } }",
+                    input={"viewId": view["id"]})
+        except BaseException:
+            raise SystemExit(f"Project view {title!r} ({view['id']}) was created without its filter ({failure}) and "
+                             "could not be removed; delete it in the project UI before rerunning setup.") from None
+        raise
+    print(f"Created project view {title!r} (board layout, open items).")
+    return view["id"]
+
 def migrate_stages():
     """Move legacy engineering-acceptance labels back to development, never forward."""
     ensure_labels()
@@ -127,8 +186,8 @@ def setup():
         p = gh("project","create","--owner",OWNER,"--title",CFG["projectTitle"],
                "--format","json",json_output=True)
         gh("project","edit",p["number"],"--owner",OWNER,"--visibility","PRIVATE")
-    if p.get("public") is True:
-        raise SystemExit("Existing project is public; make it private before linking private issues.")
+        p = gh("project","view",p["number"],"--owner",OWNER,"--format","json",json_output=True)
+    require_private_delivery_project(p, "link it to this repository (make the project private first)")
     number = p["number"]
     gh("project","link",number,"--owner",OWNER,"--repo",REPO)
     field(number,CFG["stageField"],list(STAGES.values()),create=True)
@@ -143,8 +202,10 @@ def setup():
     names += ["type:engineering","area:platform"]
     replace_labels(1,names)
     sync_all(number)
+    board_view(number)
     print(f"Project: https://github.com/orgs/{OWNER}/projects/{number}")
-    print("In project UI select Board layout and group by Delivery Stage. See delivery.md.")
+    print(f"In the project UI open view {CFG.get('boardViewTitle')!r}: View -> Column field -> Delivery Stage (no API for the column field); "
+          "optionally set it as the default view. See delivery.md.")
 
 def sync(number, project_number):
     item = issue(number)
@@ -152,8 +213,7 @@ def sync(number, project_number):
     if not current:
         return
     p = gh("project","view",project_number,"--owner",OWNER,"--format","json",json_output=True)
-    if p.get("public") is True or p["title"] != CFG["projectTitle"]:
-        raise SystemExit("Unexpected or public project; refusing to sync.")
+    require_private_delivery_project(p, "sync")
     fields = [(field(project_number,CFG["stageField"],list(STAGES.values())),STAGES[current])]
     prios = [n[9:] for n in labels(item) if n.startswith("priority:")]
     if len(prios)>1 or any(v not in CFG["priorities"] for v in prios):
