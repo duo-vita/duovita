@@ -8,14 +8,15 @@ Status: **production candidate**. Nothing has been deployed to a real host: no d
 |---|---|
 | `compose.yaml` | Loopback-only synthetic dev/smoke stack (PostgreSQL, API, worker, landing + Caddy) |
 | `compose.prod.yaml` | Production candidate: immutable images, non-root, internal DB/silo networks, limits, Caddy TLS |
-| `Caddyfile` | Dev HTTP routing: API/SignalR/OpenAPI proxies, landing + RU/EN 404 pages |
+| `Caddyfile` | Dev HTTP routing: API/SignalR/OpenAPI proxies, landing, web client at `/app/`, RU/EN 404 pages |
 | `Caddyfile.prod` | Production HTTPS termination; OpenAPI/Swagger intentionally not exposed |
 | `env.prod.example` | Production env template (immutable refs, domain, secrets, AllowedHosts coordination) |
+| `test/` | Shared-host test stand (`test.duovita.ru`, Issue #44): application-only Compose profile, env template, web-container and host Caddy templates (see "Shared-host test stand") |
 | `backup/` | pgBackRest template, backup/restore runbook, local drill evidence |
 | `tofu/` | OpenTofu provider adapter skeleton (provider not selected) |
 | `ansible/` | Ubuntu hardening playbook (SSH CIDR fail-fast assertion, ufw, unattended-upgrades, Docker, fail2ban) |
 | `monitoring/` | Liveness/readiness, Prometheus scrape/alert examples, metrics implementation status |
-| `scripts/ops/` | Deploy, rollback, backup, restore drill, production-profile drill (`prod-drill.sh`), immutable image export (`ci-docker-export.sh`), OpenAPI drift, CI image build |
+| `scripts/ops/` | Deploy, rollback, backup, restore drill, production-profile drill (`prod-drill.sh`), immutable image export (`ci-docker-export.sh`), OpenAPI drift, CI image build, test-stand deploy (`deploy-test.sh`) with its image lock check (`images_lock_check.py`) |
 
 ## Local synthetic smoke
 
@@ -214,6 +215,15 @@ its own generated drill env so the k6 authenticated scenario (POST `/api/auth/lo
 access is refused (401) even with the opt-in enabled. The production default (`false` → login
 403) is covered by the backend tests, not by the drill.
 
+**Amendment for the TEST stand (owner decision 2026-12-21, Issue #44).** The rule above is amended
+for the dedicated test domain `test.duovita.ru` only: there the synthetic login is enabled openly,
+because the platform-foundation slice has no other login path and the stand has no real users (see
+"Shared-host test stand"). Anyone on the Internet can therefore obtain an admin-capable session on the
+stand: it holds synthetic data only and nothing may be stored there that is not public. `scripts/ops/deploy-test.sh` refuses `AUTH_ALLOW_SYNTHETIC_AUTH=true`
+unless the operator passes `SYNTHETIC_AUTH_APPROVED=yes` and the env file names the decision in
+`SYNTHETIC_AUTH_APPROVAL_REF`. The production candidate (`compose.prod.yaml`, `deploy.sh`, its
+guards and `infra/env.prod.example`) is unchanged: "never on a public host" still applies to it.
+
 ### Image build notes
 
 - `apps/landing/Dockerfile` runs `apk upgrade --no-cache`, so the final landing image depends on
@@ -404,6 +414,148 @@ Runtime proof (synthetic dev, 2026-12-19 20:14 MSK): `POST /api/auth/login` 204 
 → `docker compose restart api` → `/api/auth/me` with the same cookie jar 200; the same
 `key-*.xml` stayed in `/keys`. See Evidence.
 
+## Shared-host test stand
+
+Owner decision 2026-12-21 (Issue #44): a **TEST** stand of the production candidate on the existing
+shared host under `test.duovita.ru`. The host already serves other sites through a host-level Caddy
+and a host PostgreSQL 17; the stand reuses both and must not change anything of the other sites.
+It follows the host's shared-server guide: an application-only Compose project under
+`/opt/<project>`, one `127.0.0.1:<port>` per container, a site file in the shared Caddy and a
+dedicated database and role on the host PostgreSQL. Synthetic data only; the stand is never the
+production candidate, and its only host is `test.duovita.ru` (`AllowedHosts`). The deployed revision
+must be an accepted commit with a successful required CI run; the images are the ones that CI
+exported (verified by image ID, see below).
+
+| Path | Purpose |
+|---|---|
+| `infra/test/compose.test.yaml` | Application services only: `migrate`, `api`, `worker`, `web`. No database and no reverse-proxy container, no `networks:` (the project's default network), every published port on `127.0.0.1`, the host PostgreSQL through `host.docker.internal`, `pull_policy: never` with immutable `*_IMAGE` references, the production hardening (non-root, read-only root, all capabilities dropped, memory limits) and the same `api-keys` volume. `migrate` replaces the entry point (`entrypoint: ["sh", "-c", "$MIGRATIONS_COMMAND"]`), so the command really runs once. |
+| `infra/test/env.test.example` | Env template: `/opt/<project>/deploy/.env`, `chmod 600`, owned by the deploy user, never in Git (the script refuses a tracked env file). |
+| `infra/test/Caddyfile.web` | Caddy config of the `web` container (mounted read-only): the landing site at `/` and the web client at `/app/` (SPA fallback). Static only: nothing is proxied and `/openapi` stays internal. Its `/app` block is identical to `infra/Caddyfile` (pinned by `scripts/tests`). |
+| `infra/test/duovita-test.caddy` | Site file of the host-level Caddy: `/health`, `/api/*` and `/hubs/*` go to the api loopback port, everything else to the web loopback port; TLS is issued by the host Caddy. Read its three variables from the Caddy service environment (`/etc/caddy/env`). |
+| `scripts/ops/deploy-test.sh` | Guarded deploy of this Compose project only: refuses without `APPROVAL=yes`; refuses unknown arguments, a dirty checkout of `infra/test`/`scripts/ops`, a `.git` Git cannot read, env files tracked by Git and any env-file key that is not a stand variable; validates the project name, the domain, the ports and that every image reference names its own role's repository; reduces `AUTH_ALLOW_SYNTHETIC_AUTH` to exactly `true`/`false`; optionally verifies the CI tarballs against `SHA256SUMS`, loads and retags them; requires the lock's `sourceRevision` to equal the checkout's `HEAD` when run inside Git; verifies the local image IDs against `images.lock.json` (`scripts/ops/images_lock_check.py`) before anything starts; `compose up --wait`, health gates on the loopback ports and through the public URL with strict TLS; no secrets in its output. It never edits Caddy, PostgreSQL, `pg_hba.conf`, `listen_addresses` or the firewall: those are the operator steps below. `WEB_CADDYFILE` may name any file path: the deploy operator already has shell access on the host and owns the 600 env file, so that is inside the operator's trust domain, not a boundary the script can enforce. Its behaviour is pinned by `scripts/tests/test_deploy_test_script.py`, which drives it against fake `docker`/`curl` tools. |
+
+The web image (`apps/landing/Dockerfile`) additionally builds the web client with
+`VITE_BASE_PATH=/app/` and ships it as `/srv-app` next to the landing (`/srv`); `/api` and `/hubs`
+stay at the origin root. The default client build (base `/`) used by the dev stack, `vite preview`
+and the native shells is unchanged (`apps/client/README.md` "Base path").
+
+### Operator procedure (host, with human approval)
+
+Host prerequisites: Docker Engine with the Compose v2 plugin, `git`, `curl`, `python3`, `sha256sum` and
+`gunzip` on `PATH` (`jq` is not needed); all present on the host, verified 2026-12-21.
+
+1. **DNS.** `test.duovita.ru` points to the host; the host firewall already admits 80/443 (the
+   shared Caddy terminates TLS for every site).
+2. **Database and role** on the host PostgreSQL 17, least privilege: the role owns its database
+   and nothing else. The containers reach it through `host.docker.internal` as the shared-server
+   guide prescribes; the guide's prerequisites must already hold (the server accepts connections
+   from Docker containers). This step changes neither `pg_hba.conf` nor `listen_addresses`; if the
+   connection is refused, that is a blocker to report, not a setting to change.
+   The password appears in the `CREATE ROLE` statement, so first confirm that the server does not log
+   statements (`sudo -u postgres psql -Atc 'show log_statement'` must print `none` and `show
+   log_min_duration_statement` must print `-1`; both do on this host, verified 2026-12-21), check that the
+   role does not exist yet (a *failed* statement is logged with its text there,
+   `log_min_error_statement=error`) and pass the statement through `psql` stdin, never on a command line.
+   ```sql
+   CREATE ROLE duovita_test LOGIN PASSWORD '<long random password>';
+   CREATE DATABASE duovita_test OWNER duovita_test;
+   ```
+3. **Project directory.** Check out the accepted revision (the deploy script, the Compose file and
+   `Caddyfile.web` are read from it) into `/opt/duovita-test/` (the checkout root *is* the project
+   directory), copy `infra/test/env.test.example` to `/opt/duovita-test/deploy/.env` (`chmod 600`,
+   owner = the deploy user; `.env` files are git-ignored) and fill every value: two free loopback ports
+   (`APP_PORT`, `API_PORT`), the database values, the domain and the image references from step 4;
+   `SYNTHETIC_AUTH_APPROVAL_REF` when the synthetic login is enabled. Keep `DUOVITA_PROJECT=duovita-test`
+   (the script accepts only `duovita-test` or `duovita-test-<suffix>`: the name scopes every container,
+   network, volume and `--remove-orphans`), `DUOVITA_DOMAIN` a lowercase host name, and only the keys of
+   the template — any other key (operator variables, `PATH`, `LOCK_CHECK`, ...) is refused. Keep
+   `WEB_CADDYFILE=./Caddyfile.web`: Compose resolves it against the Compose file's directory
+   (`infra/test/`), and the script refuses a path that is not an existing file.
+4. **Images from the green CI run of that revision.** Download the `duovita-images-<sha>` artifact
+   into `/opt/duovita-test/images/` (`duovita-*.tar.gz`, `SHA256SUMS`, `images.lock.json`).
+   `LOAD_IMAGES=yes` makes the script verify every tarball against `SHA256SUMS`, `docker load` it
+   and retag it to `<repo>:<12-character source revision>` (for example `duovita-api:0ca56a38f9e2`);
+   the lock records that revision. Put those tags into `API_IMAGE`, `WORKER_IMAGE`,
+   `MIGRATIONS_IMAGE` and `WEB_IMAGE` (never `latest`). Before any container starts the script
+   compares the local image IDs with the lock: a different image is refused.
+5. **Caddy site.** Copy `infra/test/duovita-test.caddy` to `/etc/caddy/sites/`, add
+   `DUOVITA_TEST_DOMAIN=test.duovita.ru`, `DUOVITA_TEST_PORT=<APP_PORT>` and
+   `DUOVITA_TEST_API_PORT=<API_PORT>` to `/etc/caddy/env` (the systemd `EnvironmentFile`; values with `$`,
+   spaces or quotes must be single-quoted). Validate exactly the way the service loads its environment —
+   the host guide forbids sourcing that file in a shell, because a shell expands `$` inside values —
+   then reload and check the journal. Nothing else in the host Caddy changes; the top-level `Caddyfile`
+   already imports `/etc/caddy/sites/*`.
+   ```bash
+   sudo systemd-run --wait --pipe --quiet -p EnvironmentFile=/etc/caddy/env caddy validate --config /etc/caddy/Caddyfile
+   sudo systemctl reload caddy
+   sudo journalctl -u caddy -n 30 --no-pager
+   ```
+   The DNS `A` record must point at the host before this reload; the host Caddy issues the Let's Encrypt
+   certificate on the first request.
+6. **First start** (before the site exists: `CHECK_PUBLIC=no`; afterwards run with the public
+   check). From the project directory `/opt/duovita-test/`:
+   ```bash
+   APPROVAL=yes LOAD_IMAGES=yes CHECK_PUBLIC=no \
+     IMAGES_DIR=/opt/duovita-test/images ENV_FILE=/opt/duovita-test/deploy/.env \
+     bash scripts/ops/deploy-test.sh
+   ENV_FILE=/opt/duovita-test/deploy/.env bash scripts/ops/deploy-test.sh --check   # loopback + https://test.duovita.ru (strict TLS)
+   ```
+   The script ends with `TEST STAND PASS` only when `/api/health/ready`, `/`, `/app/` and an
+   `/app/` deep link answer on the loopback ports and through the host Caddy, and `/openapi` is not
+   exposed through the web front. The loopback API check sends `Host: $DUOVITA_DOMAIN` explicitly: the
+   API accepts only that host (`AllowedHosts`) and answers an IP `Host` header with 400, while the
+   container health check (HTTP/1.0 without a `Host` header) stays allowed.
+7. **Synthetic login (owner decision, this stand only).** `AUTH_ALLOW_SYNTHETIC_AUTH=true` in the
+   env file together with `SYNTHETIC_AUTH_APPROVAL_REF=<who decided, when, where>`; the operator
+   passes `SYNTHETIC_AUTH_APPROVED=yes` in the shell environment. Without both the script refuses
+   and the API keeps the production default (`false`, login 403).
+8. **Verify from the Internet** and record the evidence below: the three URLs with a publicly
+   trusted certificate, `docker compose ... ps` (healthy), the image IDs equal to the lock
+   (`images_lock_check.py`), and every pre-existing site of the host still answering as before.
+   Items that cannot be checked are reported as NOT VERIFIED, never as passed.
+
+**Updates and teardown.** A new accepted revision: repeat steps 3–6 with its artifact and tags
+(`LOAD_IMAGES=yes`); the `api-keys` volume survives, so sessions stay valid. Teardown of this
+project only: `docker compose --env-file deploy/.env -f infra/test/compose.test.yaml down` (never
+`-v` while the stand is kept), remove the site file, validate and reload Caddy; dropping the
+database and role is a separate, approved step.
+
+**Deviations from the host guide, deliberate.** The guide models one published port per project; the
+stand publishes two (`APP_PORT` static web, `API_PORT` API) because the host Caddy routes `/health`,
+`/api/*` and `/hubs/*` around the static web front straight to the API (one hop, as in the production
+candidate). The guide's `<project>` database/role name would contain a hyphen (`duovita-test`); the
+stand uses `duovita_test` (PostgreSQL identifiers, enforced by the script). The guide's checklist item
+"a backup job for the database" is not part of this slice: the stand holds synthetic data only
+(follow-up, owner decision).
+
+**Host facts verified read-only on 2026-12-21 (Debian 13, Docker 29.9.3, Compose v5.7.0, Caddy v2.11.9,
+PostgreSQL 17.12).** The top-level `Caddyfile` is `import /etc/caddy/sites/*`; the unit loads
+`EnvironmentFile=/etc/caddy/env`. Ports `8081`-`8083` and `8025` are taken by the other projects, so the
+template defaults to `8084`/`8085`. `pg_hba.conf` admits `172.16.0.0/12` with `scram-sha-256` and UFW
+allows `5432/tcp` from that range only, but `listen_addresses` is the fixed list
+`127.0.0.1,172.17.0.1,172.18.0.1,172.19.0.1`. A new Compose project gets a new bridge gateway outside that
+list, which is why the template maps `host.docker.internal` through `host-gateway`: on this host that
+resolves to the default bridge gateway `172.17.0.1`, where PostgreSQL listens. Proven from a container on a
+throw-away user-defined network: `getent hosts host.docker.internal` → `172.17.0.1`, TCP 5432 OPEN. No
+host setting had to change. If the daemon's `host-gateway-ip` is ever changed, the stand loses its
+database route — report it, do not edit `listen_addresses`.
+
+**Status (2026-12-21).** Repository part complete and covered by `scripts/tests`
+(`test_shared_host_test_stand.py` for the properties, `test_deploy_test_script.py` for the deploy
+script's behaviour, `test_images_lock_check.py`) and the client tests; the deployment to the host is
+NOT VERIFIED at the time of writing — the operator run records the revision, CI run, image IDs, URLs and
+the other-sites check here.
+
+**Known residuals.** (1) `images.lock.json` records the image ID as the CI runner's Docker reports it;
+the classic image store (`overlay2`, this host) and the containerd image store derive that ID differently
+(config digest vs. manifest digest). A mismatch makes the lock check refuse the images *before* anything
+starts (fail-closed); it is verified on the first real transfer in work item 2, and a cross-store
+matching rule would be a separately reviewed change to the export and the lock. (2) The router
+`basename` under `/app/` is covered by the image/Caddy checks (deep links serve the SPA document) but not
+by an automated in-browser test; it is verified by hand on the stand in work item 2. (3) The production
+`scripts/ops/deploy.sh` lower-cases `AUTH_ALLOW_SYNTHETIC_AUTH` without trimming whitespace (found by
+the Issue #44 reviews); its approval guard needs the same canonicalisation in a separate change.
+
 ## Backup and restore
 
 See `infra/backup/README.md`. Production uses pgBackRest with WAL archiving to an independent,
@@ -590,6 +742,11 @@ self-hosted observability stack runs on the small VPS.
 
 ## NOT VERIFIED / blockers
 
+- Shared-host test stand (Issue #44, 2026-12-21): the repository part (application-only
+  `infra/test/compose.test.yaml`, `scripts/ops/deploy-test.sh`, the web client under `/app/`, the
+  Caddy templates and their tests) is exercised locally and in CI; the deployment to the shared
+  host (`test.duovita.ru`, host PostgreSQL, public TLS, other sites unaffected) is NOT VERIFIED
+  until the operator run records its evidence in "Shared-host test stand".
 - No Linux VM, cloud provider, DNS, domain, ACME account or production secrets exist.
 - `compose.prod.yaml` has been brought up only through the disposable production-profile drill
   (`scripts/ops/prod-drill.sh`, local Docker Desktop, 2026-12-20: deploy, strict HTTPS, synthetic

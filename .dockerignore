@@ -6,6 +6,9 @@
 **/bin
 **/obj
 apps/**/dist
+# Capacitor shells are not inputs of the landing/client image (apps/landing/Dockerfile copies apps/client).
+apps/client/android
+apps/client/ios
 test-results
 playwright-report
 build

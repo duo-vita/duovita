@@ -1,0 +1,30 @@
+# DuoVita TEST stand web front: config of the duovita-landing image as mounted by
+# infra/test/compose.test.yaml. Static content only - the landing site at / and the web client at
+# /app/. The shared host Caddy proxies /health, /api/* and /hubs/* straight to the api container, so
+# nothing is proxied here and OpenAPI/Swagger stay internal (same posture as infra/Caddyfile.prod).
+:80 {
+  encode zstd gzip
+
+  # Web client built under the /app/ base path (VITE_BASE_PATH, apps/client): static files with an SPA
+  # fallback. The /app prefix is stripped for the file lookup; /api and /hubs stay at the origin.
+  # Keep this block identical in infra/test/Caddyfile.web (pinned by scripts/tests).
+  redir /app /app/ 308
+  handle_path /app/* {
+    root * /srv-app
+    try_files {path} {path}/ /index.html
+    file_server
+  }
+
+  handle {
+    root * /srv
+    file_server
+  }
+
+  # Serve the built landing 404 pages with a real 404 status (English routes get the English page).
+  handle_errors {
+    @en path /en/*
+    rewrite @en /en/404.html
+    rewrite * /404.html
+    file_server
+  }
+}
