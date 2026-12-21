@@ -433,29 +433,41 @@ commit `ed142fd0673e97e23eac54620cfb913e5ce36c25` (v0.36.0); the API image gets 
 artifact. No secrets are used. Image gates (api, worker, landing, hardened Caddy, migrations) scan
 `--scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1`.
 
-**CodeQL was removed:** GitHub Advanced Security/code scanning is unavailable for this
-repository, so CodeQL cannot run; this is an explicit risk acceptance, not a silent removal.
-
-**`actions/dependency-review-action` was removed for the same reason** (it requires Advanced
-Security and the Dependency graph): its replacement gate is the Trivy filesystem vulnerability
+**CodeQL and `actions/dependency-review-action` were removed while the repository was private** (on
+the Free plan code scanning and the Dependency graph are unavailable for private repositories).
+The repository is being made public (Issue #40, 2026-12-21). CodeQL default setup, secret
+scanning with push protection and the Dependency graph are switched on as repository settings right
+after the visibility change and read back then; until that read-back is recorded, the Trivy filesystem
+vulnerability scan below is the only vulnerability gate. Re-adding a SHA-pinned dependency review to
+`ci.yml` is a follow-up change with its own acceptance. The replacement gate is the Trivy filesystem vulnerability
 scan of `Directory.Packages.props` and `pnpm-lock.yaml` at HIGH,CRITICAL with `ignore-unfixed`.
 Accepted coverage gaps: NuGet *transitive* packages are not resolved by that scan (no
 `packages.lock.json`, no transitive pinning), and vulnerabilities without a fix are not gated.
-Non-Trivy actions use major tags; full SHA pinning and SLSA provenance are follow-ups. These
-acceptances are recorded by the implementing agent and need tech-lead acknowledgement before a
-production release. Trivy (image + filesystem + secrets/misconfig) remains the vulnerability gate.
+Every action is pinned to a full commit SHA with the version in a trailing comment (Issue #40);
+Dependabot keeps the pins current through the `github-actions` ecosystem. SLSA provenance
+attestation for the images remains a follow-up. These acceptances are recorded by the
+implementing agent and need tech-lead acknowledgement before a production release. Trivy (image +
+filesystem + secrets/misconfig) remains the vulnerability gate.
 
 The workflow runs on `push` (`main`, `feature/**`), `pull_request` and `workflow_dispatch`. The
-`native-ios` job (macOS minutes bill at 10x) is additionally skipped on feature-branch pushes;
+`native-ios` job (kept small because macOS runners were billed at 10x while the repository was
+private; standard GitHub-hosted runners are free for public repositories) is additionally skipped
+on feature-branch pushes;
 `ci-summary` fails on any other skipped, failed or cancelled job. CI results are evidence of the
 exact commit they ran on and live in the PR/issue acceptance reports, not in this README.
 
-**Dependabot CI budget policy (Issue #27, D1).** GitHub Free includes 2,000 Actions minutes per
-month and bills macOS at 10x. On 2026-12-20 twenty Dependabot pull requests each queued a full CI
-run (five Docker builds, the production drill, the Android build and the macOS iOS build); the
-queue starved the default-branch run and would have exhausted the quota (about 941 minutes had
-been consumed when the queued runs were cancelled). The `policy` job therefore runs
-`scripts/ci_job_policy.py` (fail-open) and exports `skip_heavy`: a Dependabot dependency pull
+**Dependabot CI budget policy (Issue #27, D1).** While the repository was private, GitHub Free
+included 2,000 Actions minutes per month and billed macOS at 10x; on 2026-12-20 twenty Dependabot
+pull requests each queued a full CI run (five Docker builds, the production drill, the Android
+build and the macOS iOS build), the queue starved the default-branch run and exhausted the quota
+(runners refused to start until the next period). The policy is kept after the move to a public
+repository: standard GitHub-hosted minutes are free there, but the skip still bounds queue time,
+runner concurrency and the log/artifact volume, and it keeps the Dependabot pull requests readable.
+The `policy` job therefore runs
+`scripts/ci_job_policy.py` and exports `skip_heavy`. The script itself fails open (always exit 0,
+unknown inputs keep the heavy jobs); its output is untrusted and is normalised to a boolean with
+`jq` under `bash -e`, so malformed output fails the `policy` job instead of skipping work. A
+Dependabot dependency pull
 request (actor `dependabot[bot]`, head ref not under `dependabot/docker/`) skips the heavy jobs
 `e2e`, `compose-smoke`, `k6-smoke`, `native-android`, `native-ios`, `docker-build` and
 `prod-drill`, while the cheap gates `agent-catalog`, `dotnet`, `web`, `openapi-drift`, `trivy` and
@@ -465,7 +477,10 @@ everything; to run the full workflow for a dependency pull request use
 `gh workflow run ci.yml --ref <branch>` (required before merging a major version update, for
 example a GitHub Action major; see "Merging a dependency pull request" below). `ci-summary` derives its tolerance from the server-set
 event context (`github.event_name`, `github.actor`, `github.head_ref`), not from the policy job
-output, so a pull request that edits the policy script cannot make the summary accept skipped gates. The policy is verified statically, by local
+output, so a pull request that edits the policy script cannot make the summary accept skipped gates.
+The policy output is a normalised boolean (`jq -r '.skip_heavy == true'`) and the summary reads the
+job results from the environment instead of interpolating them into the shell, so a pull request
+that edits the policy script can neither skip gates nor inject shell into the summary. The policy is verified statically, by local
 simulation and once on a real Dependabot pull request: PR #35 (`dependabot/docker/apps/landing/node-26.15.1-alpine`, run 50754073382,
 2026-12-21) logged `skip_heavy: false` for the docker head ref and all 14 jobs ran and passed. The cheap-gates-only path for
 `dependabot/nuget/` and `dependabot/github_actions/` head refs has not run on GitHub yet: PR #18/#19 only have runs from
@@ -538,12 +553,14 @@ ref except `dependabot/docker/`: `dependabot/nuget/`, `dependabot/npm/`, `depend
   production (for example FluentValidation, OpenTelemetry, JsonSchema.Net) gets the full run as well.
   Docker base-image pull requests run every job anyway (the
   CI policy keeps the heavy jobs for `dependabot/docker/` head refs).
-- GitHub Actions: every major version needs the full workflow; read the action's release notes and diff
-  first, and prefer pinning the new major by commit SHA in the same pull request (`gh workflow run
-  ci.yml --ref <branch>` executes the pull request's own workflow file with the dispatch token). Minor
-  and patch versions of actions that only heavy jobs use (`setup-java`, `gradle/actions`,
-  `upload-artifact`, `setup-buildx`) also need the full run, because the cheap gates do not exercise
-  them; other action updates are exercised by the cheap gates themselves.
+- GitHub Actions (every `dependabot/github_actions/` pull request, any version): the full workflow
+  with `gh workflow run ci.yml --ref <branch>` before merging, because the cheap gates do not exercise
+  the actions used only by heavy jobs (`setup-java`, `gradle/actions`,
+  `download-artifact`, `setup-buildx`), and read the action's release notes and diff first for a major
+  version. `workflow_dispatch` executes the pull request's own workflow file with the dispatch token.
+  After a bump confirm that the `# vX` comment next to the SHA still names the version Dependabot
+  installed (Dependabot rewrites the comment on a bump; a stale comment means the pin was hand-edited
+  or Dependabot did not rewrite it).
 A major runtime migration (.NET 11, Node 27, PostgreSQL 18, Caddy 3) needs an owner decision and its
 own issue; remove the matching ignore rule only in that change.
 
@@ -598,8 +615,8 @@ self-hosted observability stack runs on the small VPS.
   backend-owned. `apps/landing/Dockerfile` is digest-pinned.
 - NuGet lock-file gap: no `packages.lock.json`, no `RestorePackagesWithLockFile`/`RestoreLockedMode`
   (backend owner).
-- Non-Trivy actions use major tags; residual risk accepted. Dependabot's major-version pull
-  requests for those actions (#8, #12, #14, #15, #16) need an owner decision each; `actions/checkout@v4`
+- Actions are pinned to commit SHAs (Issue #40). Dependabot's major-version pull requests for
+  those actions (#8, #12, #14, #15, #16) need an owner decision each; `actions/checkout` v4
   is forced to Node 24 by the runner (`##[warning]Node.js 20 is deprecated ... actions/checkout@v4`, run
   50754073382, job `CI job policy`). New version-update pull requests for those ecosystems are queued
   behind the open ones: 5 action pull requests are open against the new limit of 3 and 10 NuGet pull
