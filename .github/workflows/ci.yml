@@ -472,7 +472,7 @@ jobs:
         run: pnpm -r build
       - name: Sync Capacitor Android project
         run: pnpm --filter @duovita/client exec cap sync android
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
       - name: Assemble Debug APK (runner's preinstalled Android SDK; AGP may auto-download missing packages)
         working-directory: apps/client/android
         run: ./gradlew assembleDebug --no-daemon
