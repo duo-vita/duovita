@@ -360,6 +360,17 @@ locally) emits **OCI layout** archives (`oci-layout` + `index.json`, plus a comp
 `manifest.json`), and loading those needs **Docker Engine 25 or newer**; the legacy Docker archive
 (`manifest.json` without `oci-layout`) loads everywhere. Cross-engine load compatibility (older
 engines, Podman) is NOT VERIFIED — check `archiveFormat` before transferring to an older host.
+The two image stores also *name* the same image differently: the CI runner's containerd store recorded
+the OCI manifest digest as the image ID (a containerd setup with buildx attestations, e.g. Docker
+Desktop, may record an image-*index* digest instead), the classic store (`overlay2`) reports the
+config digest after `docker load`. `images_lock_check.py` therefore accepts a local image whose ID is
+not a lock `imageId` only through the export archive next to the lock: the tarball must hash to the
+locked `sha256`, its OCI `index.json` must carry the locked manifest digest, that manifest's config
+digest must be the local image ID, and the manifest and config blobs must hash to their digests.
+On a classic-store host the tarballs must therefore stay next to `images.lock.json` in the export
+directory, also for `LOAD_IMAGES=no` re-runs. Legacy archives, image-index-typed lock IDs and
+archives whose top-level index only wraps the image manifest in a nested index cannot be proven
+that way and stay refused.
 
 **Internal-CA substitution.** Production issues public certificates through ACME, which cannot
 happen on a disposable host. The drill derives its Caddyfile from `infra/Caddyfile.prod` at run
@@ -510,8 +521,9 @@ Host prerequisites: Docker Engine with the Compose v2 plugin, `git`, `curl`, `py
    passes `SYNTHETIC_AUTH_APPROVED=yes` in the shell environment. Without both the script refuses
    and the API keeps the production default (`false`, login 403).
 8. **Verify from the Internet** and record the evidence below: the three URLs with a publicly
-   trusted certificate, `docker compose ... ps` (healthy), the image IDs equal to the lock
-   (`images_lock_check.py`), and every pre-existing site of the host still answering as before.
+   trusted certificate, `docker compose ... ps` (healthy), the images proven against the lock
+   (`images_lock_check.py`: by image ID, or on a classic-store host through the verified export
+   archive), and every pre-existing site of the host still answering as before.
    Items that cannot be checked are reported as NOT VERIFIED, never as passed.
 
 **Updates and teardown.** A new accepted revision: repeat steps 3–6 with its artifact and tags
@@ -542,15 +554,27 @@ database route — report it, do not edit `listen_addresses`.
 
 **Status (2026-12-21).** Repository part complete and covered by `scripts/tests`
 (`test_shared_host_test_stand.py` for the properties, `test_deploy_test_script.py` for the deploy
-script's behaviour, `test_images_lock_check.py`) and the client tests; the deployment to the host is
-NOT VERIFIED at the time of writing — the operator run records the revision, CI run, image IDs, URLs and
-the other-sites check here.
+script's behaviour, `test_images_lock_check.py`) and the client tests. First host run 2026-12-21
+(operator = coordinator under the owner's approval of this session): project directory, checkout,
+env file, database and role created; the export of accepted commit `2f06bc01` (push run 50906386006)
+transferred, checksums and revision link verified, images loaded and retagged; the Caddy site installed
+with a validated configuration and the three other sites byte-identical before and after the reload.
+The deploy then stopped at the lock check - fail-closed, nothing started - because the runner's
+containerd store and the host's classic store name the same image differently (manifest vs. config
+digest). The chain was proven by hand on the host (every verified tarball's manifest digest equals the
+lock, its config digest equals the loaded image ID) and `images_lock_check.py` now performs exactly that
+proof; the new checker accepted the four stand images on the host and refused a wrong image under the
+API tag and a truncated tarball. The full deployment, the public URLs and the other-sites check after
+the deploy are NOT VERIFIED at the time of writing — the operator run records the revision, CI run,
+image IDs, URLs and the other-sites check here.
 
-**Known residuals.** (1) `images.lock.json` records the image ID as the CI runner's Docker reports it;
-the classic image store (`overlay2`, this host) and the containerd image store derive that ID differently
-(config digest vs. manifest digest). A mismatch makes the lock check refuse the images *before* anything
-starts (fail-closed); it is verified on the first real transfer in work item 2, and a cross-store
-matching rule would be a separately reviewed change to the export and the lock. (2) The router
+**Known residuals.** (1) Cross-store image naming is handled by the archive proof described above
+(verified on the host 2026-12-21); what is NOT VERIFIED is the proof's behaviour on a *containerd*
+host loading these archives (there the image ID equals the lock entry directly and the archive is not
+consulted) and on any engine other than Docker 29. An `imageId` that is an image-index digest
+(buildx attestations) is refused rather than proven. The production `scripts/ops/deploy.sh` and the
+prod drill still compare image IDs strictly, so they would stop fail-closed on a classic-store host
+until the same proof is ported (production owner; out of this slice). (2) The router
 `basename` under `/app/` is covered by the image/Caddy checks (deep links serve the SPA document) but not
 by an automated in-browser test; it is verified by hand on the stand in work item 2. (3) The production
 `scripts/ops/deploy.sh` lower-cases `AUTH_ALLOW_SYNTHETIC_AUTH` without trimming whitespace (found by
