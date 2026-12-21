@@ -591,15 +591,34 @@ jobs:
           retention-days: 14
           if-no-files-found: warn
 
+  dependency-review:
+    name: Dependency review
+    # Pull requests only: compares the dependency changes of the pull request with its base through the
+    # Dependency graph API (public repository, read-only token, no checkout) and fails when a changed
+    # dependency introduces a HIGH or CRITICAL advisory, matching the Trivy gates. Pushes and dispatches
+    # have nothing to compare and skip the job; ci-summary accepts that skip and nothing else.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Fail on HIGH or CRITICAL advisories introduced by the pull request
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+          license-check: false
+          comment-summary-in-pr: never
   ci-summary:
     name: CI summary
     if: always()
-    needs: [policy, agent-catalog, dotnet, web, e2e, openapi-drift, docker-build, compose-smoke, k6-smoke, trivy, native-android, native-ios, prod-drill]
+    needs: [policy, agent-catalog, dotnet, web, e2e, openapi-drift, docker-build, compose-smoke, k6-smoke, trivy, dependency-review, native-android, native-ios, prod-drill]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Fail unless every required job succeeded (skipped only for native-ios or heavy jobs skipped on a Dependabot dependency PR)
-        # 'skipped' is tolerated only for native-ios (its own if: on feature-branch pushes) and for a heavy job when
+      - name: Fail unless every required job succeeded (skipped only for native-ios, dependency-review outside pull requests, or heavy jobs skipped on a Dependabot dependency PR)
+        # 'skipped' is tolerated only for native-ios (its own if: on feature-branch pushes), dependency-review (pull
+        # requests only) and for a heavy job when
         # this is a Dependabot dependency pull request. The tolerance is derived from the server-set event context,
         # never from the policy job output: a pull request that edits scripts/ci_job_policy.py cannot make this summary
         # accept skipped gates for a human pull request, a push or a workflow_dispatch run. A heavy job skipped without
@@ -615,7 +634,7 @@ jobs:
             | to_entries
             | all(
                 . as $job
-                | if $job.key == "native-ios"
+                | if ($job.key == "native-ios" or $job.key == "dependency-review")
                     then ($job.value.result == "success" or $job.value.result == "skipped")
                   elif ($heavy | any(. == $job.key)) and $dependencyPr == "true"
                     then ($job.value.result == "success" or $job.value.result == "skipped")

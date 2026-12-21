@@ -435,16 +435,26 @@ artifact. No secrets are used. Image gates (api, worker, landing, hardened Caddy
 
 **CodeQL and `actions/dependency-review-action` were removed while the repository was private** (on
 the Free plan code scanning and the Dependency graph are unavailable for private repositories).
-The repository is being made public (Issue #40, 2026-12-21). CodeQL default setup, secret
-scanning with push protection and the Dependency graph are switched on as repository settings right
-after the visibility change and read back then; until that read-back is recorded, the Trivy filesystem
-vulnerability scan below is the only vulnerability gate. Re-adding a SHA-pinned dependency review to
-`ci.yml` is a follow-up change with its own acceptance. The replacement gate is the Trivy filesystem vulnerability
-scan of `Directory.Packages.props` and `pnpm-lock.yaml` at HIGH,CRITICAL with `ignore-unfixed`.
+The repository became public on 2026-12-21 (Issue #40) and the settings were switched on and read
+back the same day: CodeQL default setup (`csharp`, `javascript-typescript`, `python`, weekly,
+standard runners), secret scanning with push protection (0 open alerts at enablement), the
+Dependency graph with Dependabot alerts and security updates, private vulnerability reporting, a
+`main` ruleset (pull requests only, six required checks, strict up-to-date, no force pushes or
+deletion, administrator bypass only through a pull request), fork pull request workflow approval
+for all external contributors, a read-only default token, artifact and log retention of 14 days,
+the allow-list policy for actions (GitHub-owned, verified creators and the patterns
+`aquasecurity/*`, `docker/setup-buildx-action@*`, `gradle/actions/*`, `pnpm/*`; an exact
+`owner/repo` pattern did not match `pnpm/action-setup`, an `owner/*` pattern did) and mandatory
+SHA pinning. `ci.yml` has a SHA-pinned `dependency-review` job for every pull request (HIGH and
+CRITICAL advisories introduced by the change, runtime scope, no license gating, no PR comment; its
+first real execution is the CI run of the pull request that adds it, see NOT VERIFIED); the
+Trivy filesystem vulnerability scan of `Directory.Packages.props` and `pnpm-lock.yaml` at
+HIGH,CRITICAL with `ignore-unfixed` remains the gate for the committed tree.
 Accepted coverage gaps: NuGet *transitive* packages are not resolved by that scan (no
 `packages.lock.json`, no transitive pinning), and vulnerabilities without a fix are not gated.
 Every action is pinned to a full commit SHA with the version in a trailing comment (Issue #40);
-Dependabot keeps the pins current through the `github-actions` ecosystem. SLSA provenance
+Dependabot keeps the pins current through the `github-actions` ecosystem (verified 2026-12-21:
+Dependabot rewrote the pins inside pull requests #8, #14, #15 and #16 after the change).
 attestation for the images remains a follow-up. These acceptances are recorded by the
 implementing agent and need tech-lead acknowledgement before a production release. Trivy (image +
 filesystem + secrets/misconfig) remains the vulnerability gate.
@@ -454,7 +464,11 @@ The workflow runs on `push` (`main`, `feature/**`), `pull_request` and `workflow
 private; standard GitHub-hosted runners are free for public repositories) is additionally skipped
 on feature-branch pushes;
 `ci-summary` fails on any other skipped, failed or cancelled job. CI results are evidence of the
-exact commit they ran on and live in the PR/issue acceptance reports, not in this README.
+exact commit they ran on and live in the PR/issue acceptance reports, not in this README. If no run
+appears for a push or pull request, check `gh workflow list --all` for a `disabled_manually`
+workflow first (`ci.yml` was left in that state during the private-repository quota exhaustion and
+was re-enabled on 2026-12-21); a `startup_failure` run names in its annotation the action that the
+allow-list policy or the SHA-pinning rule refused.
 
 **Dependabot CI budget policy (Issue #27, D1).** While the repository was private, GitHub Free
 included 2,000 Actions minutes per month and billed macOS at 10x; on 2026-12-20 twenty Dependabot
@@ -471,8 +485,8 @@ Dependabot dependency pull
 request (actor `dependabot[bot]`, head ref not under `dependabot/docker/`) skips the heavy jobs
 `e2e`, `compose-smoke`, `k6-smoke`, `native-android`, `native-ios`, `docker-build` and
 `prod-drill`, while the cheap gates `agent-catalog`, `dotnet`, `web`, `openapi-drift`, `trivy` and
-`ci-summary` always run (the .NET build and tests, the web checks and the Trivy gates still cover
-such a PR). Docker base-image bumps, human pull requests, pushes and `workflow_dispatch` run
+`ci-summary` always run and `dependency-review` is configured for every pull request (the .NET build and
+tests, the web checks, the Trivy gates and the dependency review still cover such a PR).
 everything; to run the full workflow for a dependency pull request use
 `gh workflow run ci.yml --ref <branch>` (required before merging a major version update, for
 example a GitHub Action major; see "Merging a dependency pull request" below). `ci-summary` derives its tolerance from the server-set
@@ -600,16 +614,30 @@ self-hosted observability stack runs on the small VPS.
 - iOS and Android builds/device runs are not verified in this slice (mobile slices own execution).
 - Playwright e2e was not run by the infra slice (frontend/QA reports 30 passed / 4 skipped and a
   4/4 live smoke on this workstation).
-- GitHub Actions: the full `CI` workflow (14 jobs) has run on `main` (run 50756189069 on `a5ac576`,
-  2026-12-21, success); the earlier "validated locally only" statement is superseded. See `## CI`.
+- GitHub Actions: the full `CI` workflow (14 jobs at that revision) has run on `main` (run 50756189069 on `a5ac576`,
+  2026-12-21, success) and, after the repository became public, again as run 50805158407
+  (`workflow_dispatch`, `main` @ `5d69110c`, 2026-12-21 12:54Z): 14/14 success including
+  `Playwright e2e`, `Production-profile drill`, native Android and native iOS on standard hosted
+  runners; while the repository was private the quota had kept `Playwright e2e` and
+  `Production-profile drill` from starting in run 50771001697 and `Playwright e2e`, `Compose smoke`,
+  native Android and `Production-profile drill` in run 50771018401. The earlier "validated locally
+  only" statement is superseded. See `## CI`.
 - Dependabot alerts and Dependabot security updates were disabled until 2026-12-21 08:47Z and are
-  enabled since (read back `enabled: true`). NOT VERIFIED: the first security-update run, the pull
-  requests it opens for the 7 open npm alerts (`css-what`, `glob`, `minimatch`) and their fixes; until
-  such a fix is merged Trivy and the alerts list are the gates for npm.
-- The Issue #34 `dependabot.yml` is validated offline only (SchemaStore schema, policy tests,
-  documentation semantics): the first real Dependabot run on `main` with it, the closing of the ignored
-  .NET 11 pull requests and the first grouped pull requests are NOT VERIFIED (Insights > Dependency
-  graph > Dependabot after the merge).
+  enabled since (read back `enabled: true`, re-read after the visibility change: enabled, not
+  paused). NOT VERIFIED: the first security-update run and the pull requests it opens for the 7
+  open npm alerts (`css-what`, `glob`, `minimatch`; major fixes, separate remediation approval);
+  until such a fix is merged Trivy, the dependency review and the alerts list are the npm gates.
+- The Issue #34 `dependabot.yml` was validated offline (SchemaStore schema, policy tests) and has
+  run for real since: grouped pull requests were opened from it (#38, #39 and #41 between 11:09Z
+  and 11:17Z on 2026-12-21; #41 `nuget-minor-patch` remains open, the other two were closed),
+  Dependabot rewrote the SHA pins in #8/#14/#15/#16 from the `github-actions`
+  ecosystem (2026-12-21 12:50Z), closed #12 (gradle/actions 4 -> 6) after the pin change and did
+  not reopen the ignored .NET 11 pull requests. NOT VERIFIED: whether `ignore.update-types` also
+  applies to security updates; two Dependabot updater runs failed right after the publication (log
+  pages 1807615164/1807615165 need an interactive web session, not inspected; Dependabot retries).
+- The `dependency-review` job has not executed on GitHub at the time of writing (the CI run of the
+  pull request that adds it is the first); its behaviour for fork pull requests is reasoned from the
+  action source, not exercised.
 - Backend `/metrics` or OTLP exporter is not implemented/verified (owner: backend).
 - `src/**/Dockerfiles` use mutable .NET base tags (`sdk:10.0`, `aspnet:10.0`); digest pinning is
   backend-owned. `apps/landing/Dockerfile` is digest-pinned.
