@@ -103,6 +103,9 @@ services:
       # (container recreation) so existing sessions stay valid; never remove it in production.
       DataProtection__KeyDirectory: /keys
       ConnectionStrings__Dating: Host=db;Database=${POSTGRES_DB:-duovita};Username=${POSTGRES_USER:-duovita};Password=${POSTGRES_PASSWORD}
+      # #46 low-volume API rate limit; defaults enforce the production posture, the synthetic drill overrides via API_RATE_LIMIT_PERMIT_LIMIT.
+      ApiRateLimit__PermitLimit: ${API_RATE_LIMIT_PERMIT_LIMIT:-60}
+      ApiRateLimit__WindowSeconds: ${API_RATE_LIMIT_WINDOW_SECONDS:-60}
     volumes:
       - api-keys:/keys
     depends_on:

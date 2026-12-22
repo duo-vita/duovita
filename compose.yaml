@@ -45,6 +45,9 @@ services:
       # so `docker compose restart api` keeps existing cookie sessions valid.
       DataProtection__KeyDirectory: /keys
       ConnectionStrings__Dating: Host=db;Database=duovita;Username=duovita;Password=${POSTGRES_PASSWORD}
+      # #46 low-volume API rate limit; defaults preserve the stand posture, CI load gates override via API_RATE_LIMIT_PERMIT_LIMIT.
+      ApiRateLimit__PermitLimit: ${API_RATE_LIMIT_PERMIT_LIMIT:-60}
+      ApiRateLimit__WindowSeconds: ${API_RATE_LIMIT_WINDOW_SECONDS:-60}
     volumes:
       - api-keys:/keys
     depends_on:

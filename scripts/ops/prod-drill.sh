@@ -356,6 +356,8 @@ MIGRATIONS_COMMAND="dotnet DuoVita.Migrations.dll"
 CADDY_DATA_DIR=$DRILL_TMP_HOST/caddy-data
 CADDY_CONFIG_DIR=$DRILL_TMP_HOST/caddy-config
 AUTH_ALLOW_SYNTHETIC_AUTH=true
+# Drill-only: the k6 full-profile load gate would otherwise hit the #46 production rate limit (60/min per IP).
+API_RATE_LIMIT_PERMIT_LIMIT=1000000
 EOF
 cat > "$OVERRIDE" <<EOF
 # Drill-only Compose override (scripts/ops/prod-drill.sh). No backticks in this comment: the heredoc
