@@ -180,9 +180,9 @@
 - [X] T081 Run native Android/iOS build gates or document exact NOT VERIFIED prerequisites; do not claim a pass without evidence
 - [X] T082 Update `apps/client/README.md`, `contracts/README.md`, `infra/README.md` and root `README.md` with the deployed chapter entry, synthetic access and residuals
 - [X] T083 Run independent Code Reviewer, security review and UI Reviewer concurrently on the integrated diff; fix all BLOCKER/HIGH findings and repeat affected checks
-- [ ] T084 Stage the exact candidate, run `scripts/commit_gate.py snapshot`, rerun locally runnable CI-equivalent checks against the staged tree, and dispatch Acceptance Engineer for AC-01..AC-12 and #46 criteria
-- [ ] T085 After independent acceptance only: commit through the installed hook, verify `HEAD^{tree}`, push and wait for required remote CI success
-- [ ] T086 Export/download the accepted push-run image artifact, transfer with `SHA256SUMS`, run `scripts/ops/deploy-test.sh` on the existing stand, verify migrations/health/routes/synthetic chapter and #46 gates, and record revision/digests/rollback/NOT VERIFIED
+- [X] T084 Stage the exact candidate, run `scripts/commit_gate.py snapshot`, rerun locally runnable CI-equivalent checks against the staged tree, and dispatch Acceptance Engineer for AC-01..AC-12 and #46 criteria
+- [X] T085 After independent acceptance only: commit through the installed hook, verify `HEAD^{tree}`, push and wait for required remote CI success
+- [X] T086 Export/download the accepted push-run image artifact, transfer with `SHA256SUMS`, run `scripts/ops/deploy-test.sh` on the existing stand, verify migrations/health/routes/synthetic chapter and #46 gates, and record revision/digests/rollback/NOT VERIFIED
 - [ ] T087 Publish the exact-candidate engineering reports for Issues #49/#50/#51/#46 and transition to Product Acceptance only after green required CI and verified test-stand evidence
 
 ---
