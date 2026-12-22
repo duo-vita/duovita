@@ -61,7 +61,8 @@ export class ChapterContractState {
 				{ userName: 'bob', displayName: { ru: 'Боб', en: 'Bob' } }
 			],
 			inventory: clone(this.inventory),
-			createdAtUtc: '2026-01-01T09:00:00Z'
+			createdAtUtc: '2026-01-01T09:00:00Z',
+			scenarioId: 'first-home'
 		};
 	}
 

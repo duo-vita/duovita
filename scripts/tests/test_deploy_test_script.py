@@ -356,7 +356,7 @@ class DeployTestScriptTests(unittest.TestCase):
 		self.write_lock()
 		for old, new, message in (
 			("AUTH_ALLOW_SYNTHETIC_ADMIN_AUTH=false", "AUTH_ALLOW_SYNTHETIC_ADMIN_AUTH=true", "must remain false"),
-			("API_RATE_LIMIT_PERMIT_LIMIT=5", "API_RATE_LIMIT_PERMIT_LIMIT=0", "must be a positive integer"),
+			("API_RATE_LIMIT_PERMIT_LIMIT=30", "API_RATE_LIMIT_PERMIT_LIMIT=0", "must be a positive integer"),
 			("API_RATE_LIMIT_WINDOW_SECONDS=10", "API_RATE_LIMIT_WINDOW_SECONDS=-1", "must be a positive integer"),
 		):
 			result = self.run_deploy(approval="yes", env_text=ENV_TEXT.replace(old, new))

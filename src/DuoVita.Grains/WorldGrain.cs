@@ -1075,7 +1075,8 @@ public static class WorldMapper
             participant.UserName,
             new LocalizedName(participant.DisplayNameRu, participant.DisplayNameEn))).ToList(),
         world.Inventory.Select(item => new InventoryItemView(item.Key, item.Value)).ToList(),
-        world.CreatedAtUtc);
+        world.CreatedAtUtc,
+        null);
 
     public static WorldView ToView(WorldDto world) => new(
         world.WorldId,
@@ -1086,7 +1087,8 @@ public static class WorldMapper
             participant.UserName,
             new LocalizedName(participant.DisplayNameRu, participant.DisplayNameEn))).ToList(),
         world.Inventory.Select(item => new InventoryItemView(item.ItemId, item.Quantity)).ToList(),
-        world.CreatedAtUtc);
+        world.CreatedAtUtc,
+        null);
 
     public static PurchaseView ToView(PurchaseDto purchase) => new(
         purchase.PurchaseId,

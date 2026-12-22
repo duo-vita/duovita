@@ -23,15 +23,21 @@ public sealed class WorldReadModel(DuoVitaDbContext dbContext) : IWorldReadModel
             .AsNoTracking()
             .Include(world => world.Participants)
             .Include(world => world.Inventory)
-            .Where(world => world.ScenarioDefinitionId == null)
             .AsQueryable();
 
-        if (!isAdmin)
+        if (isAdmin)
+        {
+            // Admin keeps the legacy spectator view; chapter membership is never an admin surface.
+            query = query.Where(world => world.ScenarioDefinitionId == null);
+        }
+        else
         {
             query = query.Where(world => world.Participants.Any(participant =>
                 participant.UserName == userName &&
                 (participant.MembershipStatus == null || participant.MembershipStatus == "active") &&
-                (world.Lifecycle != "ended" || participant.MembershipStatus == null)));
+                (world.ScenarioDefinitionId == null
+                    ? world.Lifecycle != "ended" || participant.MembershipStatus == null
+                    : participant.MembershipStatus == "active" && world.Lifecycle != "ended")));
         }
 
         var worlds = await query.OrderBy(world => world.WorldId).ToListAsync(cancellationToken);
@@ -401,7 +407,8 @@ public sealed class WorldReadModel(DuoVitaDbContext dbContext) : IWorldReadModel
             .OrderBy(item => item.ItemId)
             .Select(item => new InventoryItemView(item.ItemId, item.Quantity))
             .ToList(),
-        world.CreatedAtUtc);
+        world.CreatedAtUtc,
+        world.ScenarioDefinitionId);
 
     private static PurchaseView ToPurchaseView(PurchaseEntity purchase) => new(
         purchase.PurchaseId,

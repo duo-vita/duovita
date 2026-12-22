@@ -81,7 +81,7 @@ class SharedHostTestStandTests(unittest.TestCase):
         self.assertNotIn('AllowedHosts: "*"', self.compose)
         self.assertIn("Auth__AllowSyntheticAuth: ${AUTH_ALLOW_SYNTHETIC_AUTH:-false}", api)
         self.assertIn("Auth__AllowSyntheticAdminAuth: ${AUTH_ALLOW_SYNTHETIC_ADMIN_AUTH:-false}", api)
-        self.assertIn('ApiRateLimit__PermitLimit: "${API_RATE_LIMIT_PERMIT_LIMIT:-5}"', api)
+        self.assertIn('ApiRateLimit__PermitLimit: "${API_RATE_LIMIT_PERMIT_LIMIT:-30}"', api)
         self.assertIn('ApiRateLimit__WindowSeconds: "${API_RATE_LIMIT_WINDOW_SECONDS:-10}"', api)
         self.assertIn("ASPNETCORE_ENVIRONMENT: Production", api)
         for name in SERVICES:
@@ -179,7 +179,7 @@ class SharedHostTestStandTests(unittest.TestCase):
         self.assertIn("AUTH_ALLOW_SYNTHETIC_AUTH=false", example)
         self.assertIn("SYNTHETIC_AUTH_APPROVAL_REF=", example)
         self.assertIn("AUTH_ALLOW_SYNTHETIC_ADMIN_AUTH=false", example)
-        self.assertIn("API_RATE_LIMIT_PERMIT_LIMIT=5", example)
+        self.assertIn("API_RATE_LIMIT_PERMIT_LIMIT=30", example)
         self.assertIn("API_RATE_LIMIT_WINDOW_SECONDS=10", example)
         self.assertIn("**Updates and rollback.**", readme)
         self.assertIn("public admin login returns 403", readme)

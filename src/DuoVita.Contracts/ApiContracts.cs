@@ -91,7 +91,8 @@ public sealed record WorldView(
     string Currency,
     IReadOnlyList<ParticipantView> Participants,
     IReadOnlyList<InventoryItemView> Inventory,
-    DateTimeOffset CreatedAtUtc);
+    DateTimeOffset CreatedAtUtc,
+    string? ScenarioId);
 
 public sealed record PurchaseView(
     Guid PurchaseId,

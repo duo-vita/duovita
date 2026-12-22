@@ -28,10 +28,18 @@ public sealed class BackendAuthorizationRegressionTests : IClassFixture<ApiFixtu
 				using var alice = await LoginAsync("alice");
 				using var admin = await LoginAsync("admin");
 
+				// Alice sees the seeded chapter as a world card entry (scenarioId marks it); the admin
+				// worlds list stays legacy-only. Legacy world detail/purchases still exclude chapters.
 				var participantWorlds = await alice.GetFromJsonAsync<IReadOnlyList<WorldView>>("/api/worlds");
+				var adminParticipantWorlds = await admin.GetFromJsonAsync<IReadOnlyList<WorldView>>("/api/worlds");
 				var adminWorlds = await admin.GetFromJsonAsync<IReadOnlyList<AdminWorldView>>("/api/admin/worlds");
-				Assert.DoesNotContain(participantWorlds!, world => world.WorldId == ChapterId);
+				var listedChapter = Assert.Single(participantWorlds!, world => world.WorldId == ChapterId);
+				Assert.Equal("first-home", listedChapter.ScenarioId);
+				Assert.DoesNotContain(adminParticipantWorlds!, world => world.WorldId == ChapterId);
 				Assert.DoesNotContain(adminWorlds!, world => world.WorldId == ChapterId);
+				using var outsider = await LoginAsync("mallory");
+				var outsiderWorlds = await outsider.GetFromJsonAsync<IReadOnlyList<WorldView>>("/api/worlds");
+				Assert.DoesNotContain(outsiderWorlds!, world => world.WorldId == ChapterId);
 
 				using var chapterAsLegacy = await alice.GetAsync($"/api/worlds/{ChapterId}");
 				Assert.Equal(HttpStatusCode.NotFound, chapterAsLegacy.StatusCode);
