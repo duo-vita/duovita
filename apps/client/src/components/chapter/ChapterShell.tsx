@@ -78,8 +78,8 @@ export function ChapterShell({
 					</div>
 					<p className="max-w-2xl text-sm text-(--color-ink-muted)">{t(keys.goal)}</p>
 				</div>
-				<div className="flex flex-wrap items-center gap-2">
-					<Button variant="secondary" onClick={onRefresh} disabled={isBusy}>
+				<div className="flex min-w-0 flex-wrap items-center gap-2">
+					<Button variant="secondary" onClick={onRefresh} disabled={isBusy} className="min-w-0">
 						{t(keys.refresh)}
 					</Button>
 					<SafetyMenu onPause={onPause} onLeaveConfirmed={onLeaveConfirmed} isBusy={isBusy} isReadOnly={readOnly} />

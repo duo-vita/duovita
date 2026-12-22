@@ -88,6 +88,42 @@ test('two contexts complete the first-home flow across RU/EN with recovery and r
 	await bobContext.close();
 });
 
+test('chapter screens have no horizontal overflow at 360px (PM-57-02 regression)', async ({ page }) => {
+	const api = new MockApi();
+	await installMockApi(page, api);
+	await page.setViewportSize({ width: 360, height: 800 });
+	await loginAsLocale(page, 'alice', 'ru');
+	await openFirstHome(page, 'ru');
+
+	const overflow = async () =>
+		await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+
+	// Arrival (header with refresh + pause + leave safety controls).
+	expect(await overflow()).toBeLessThanOrEqual(0);
+
+	// Private wish editor.
+	await page.getByRole('button', { name: 'Выбрать, что мне важно' }).click();
+	await expect(page.getByRole('heading', { name: 'Что вам хотелось бы видеть дома?' })).toBeVisible();
+	expect(await overflow()).toBeLessThanOrEqual(0);
+
+	// Waiting state after submitting.
+	await page.getByRole('button', { name: 'Выбрать: Стол и кухня' }).click();
+	await page.getByRole('button', { name: 'Отправить конфиденциально' }).click();
+	await expect(page.getByText('Ваши пожелания готовы')).toBeVisible();
+	expect(await overflow()).toBeLessThanOrEqual(0);
+
+	// Pause screen keeps safety controls visible without overflow.
+	await page.getByRole('button', { name: 'Поставить на паузу' }).click();
+	await expect(page.getByRole('heading', { name: 'Глава на паузе' })).toBeVisible();
+	expect(await overflow()).toBeLessThanOrEqual(0);
+	const leaveVisible = await page.getByRole('button', { name: 'Покинуть главу' }).first().isVisible();
+	expect(leaveVisible).toBe(true);
+
+	// EN waiting copy at the same viewport.
+	await page.getByRole('button', { name: 'Вернуться в главу' }).click();
+	await page.getByRole('button', { name: /EN/ }).click();
+	expect(await overflow()).toBeLessThanOrEqual(0);
+});
 test('invitation token stays manual and never enters a navigation URL', async ({ page }) => {
 	const api = new MockApi();
 	await installMockApi(page, api);

@@ -21,11 +21,11 @@ export function SafetyMenu({ onPause, onLeaveConfirmed, isBusy = false, isReadOn
 	}
 
 	return (
-		<div className="flex shrink-0 flex-wrap gap-2" role="group" aria-label={t(keys.menuLabel)}>
+		<div className="flex min-w-0 flex-wrap gap-2" role="group" aria-label={t(keys.menuLabel)}>
 			<Button variant="secondary" onClick={onPause} disabled={isBusy}>
 				{t(keys.pause)}
 			</Button>
-			<Button variant="ghost" onClick={() => dialogRef.current?.showModal()} disabled={isBusy || isReadOnly}>
+			<Button variant="ghost" onClick={() => dialogRef.current?.showModal()} disabled={isBusy || isReadOnly} className="min-w-0">
 				{t(keys.leave)}
 			</Button>
 
