@@ -52,7 +52,12 @@ test.describe('live API smoke (real backend, no route mocks)', () => {
 
     const worlds = await request.get('/api/worlds');
     expect(worlds.status()).toBe(200);
-    expect(await worlds.json()).toEqual([expect.objectContaining({ worldId: 'demo-world-1' })]);
+    // Alice is a member of the legacy world and the seeded first-home chapter world;
+    // outsiders (mallory below) must not see either chapter entry.
+    expect(await worlds.json()).toEqual([
+      expect.objectContaining({ worldId: 'demo-world-1', scenarioId: null }),
+      expect.objectContaining({ worldId: 'first-home-alice-bob', scenarioId: 'first-home' })
+    ]);
 
     const catalog = await request.get('/api/catalog');
     expect(catalog.status()).toBe(200);
