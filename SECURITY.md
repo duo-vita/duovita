@@ -4,8 +4,9 @@
 
 DuoVita is a pre-release project; only the default branch (`main`) is covered. Nothing is deployed to
 a public host yet, so reports about the application code, the local Compose production profile, the
-CI workflows and the repository automation are in scope. The repository is public, but no
-open-source license is granted yet (separate owner decision).
+CI workflows and the repository automation are in scope. The repository is public, but its original DuoVita materials are proprietary, all rights reserved.
+See [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md). No open-source license
+is granted for original DuoVita materials; third-party terms and applicable GitHub rights remain intact.
 
 ## Reporting a vulnerability
 

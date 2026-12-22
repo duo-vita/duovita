@@ -3,6 +3,9 @@
 
 **Статус:** платформенный фундамент ([specs/001-platform-foundation](specs/001-platform-foundation/spec.md)) реализован и слит в main как инженерный базовый уровень; это ещё не продуктовый MVP, а часть проверок фундамента остаётся открытой (см. его tasks.md). Демонстрация использует только синтетические данные и не предназначена для реальных пользовательских данных.
 
+## Лицензия
+Проприетарное ПО. Все права защищены. Публичный доступ к репозиторию не означает разрешения на использование кода в сторонних проектах. См. [LICENSE](LICENSE). Сторонние компоненты распространяются на условиях их собственных лицензий; см. [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
 ## Начало работы
 1. Windows: Visual Studio 2026 с ASP.NET/web и GitHub Copilot; .NET SDK 10 (версия из `global.json` — 10.0.405), установленный системно, а не user-local; GitHub CLI (`gh`); PowerShell 7, uv, Node LTS, pnpm, Docker с Linux containers. Android Studio для Android, macOS/Xcode для iOS. Опционально: Copilot CLI и Codex CLI (`npm install -g @github/copilot @openai/codex`).
 2. Клонировать репозиторий; выполнить `pwsh -File scripts/bootstrap.ps1`. Скрипт ставит закреплённый Spec Kit и обе интеграции, сохраняя конституцию. Проверить diff.
