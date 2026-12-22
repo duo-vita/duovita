@@ -31,6 +31,7 @@ _spec.loader.exec_module(_bash)
 # tests, so the same files work under Git Bash on Windows and on the Linux CI runner.
 SHIM = '#!/bin/sh\nexec "{python}" "{script}" "$@"\n'
 PYTHON3_SHIM = '#!/bin/sh\nexec "{python}" "$@"\n'
+NOOP_SLEEP_SHIM = '#!/bin/sh\nexit 0\n'
 
 FAKE_DOCKER = '''
 import json, os, sys
@@ -43,7 +44,10 @@ if "config" in args and "json" in args:
 	services = {
 		"migrate": {},
 		"api": {"environment": {"AllowedHosts": os.environ.get("DUOVITA_DOMAIN"),
-								"Auth__AllowSyntheticAuth": os.environ.get("AUTH_ALLOW_SYNTHETIC_AUTH", "false")},
+								"Auth__AllowSyntheticAuth": os.environ.get("AUTH_ALLOW_SYNTHETIC_AUTH", "false"),
+								"Auth__AllowSyntheticAdminAuth": os.environ.get("AUTH_ALLOW_SYNTHETIC_ADMIN_AUTH", "false"),
+								"ApiRateLimit__PermitLimit": os.environ.get("API_RATE_LIMIT_PERMIT_LIMIT"),
+								"ApiRateLimit__WindowSeconds": os.environ.get("API_RATE_LIMIT_WINDOW_SECONDS")},
 				"ports": [{"host_ip": "127.0.0.1", "published": "8085", "target": 8080}]},
 		"worker": {},
 		"web": {"ports": [{"host_ip": "127.0.0.1", "published": "8084", "target": 80}]},
@@ -64,21 +68,51 @@ sys.exit(0)
 
 FAKE_CURL = '''
 import json, os, sys
+from pathlib import Path
 from urllib.parse import urlsplit
 args = sys.argv[1:]
 with open(os.environ["FAKE_LOG"], "a", encoding="utf-8") as log:
 	log.write("CURL\\t" + json.dumps(args) + "\\n")
 url = urlsplit(args[-1])
-host = None
-if "-H" in args:
-	host = args[args.index("-H") + 1].split(":", 1)[1].strip().lower()
-# Model the API's host filtering (AllowedHosts = the stand domain): a request to the loopback API port
-# with any other Host header is answered with 400, which `curl -f` reports as a failure (exit 22).
+headers = [args[i + 1] for i, arg in enumerate(args) if arg == "-H"]
+host_values = [h.split(":", 1)[1].strip().lower() for h in headers if h.lower().startswith("host:")]
+host = host_values[-1] if host_values else None
+# Model the API's host filtering (AllowedHosts = the stand domain).
 if url.hostname == "127.0.0.1" and url.port == int(os.environ.get("API_PORT", "8085")) \
 		and host != os.environ.get("DUOVITA_DOMAIN", "").lower():
-	print("400")
+	status = 400
+else:
+	data = args[args.index("--data") + 1] if "--data" in args else ""
+	state_file = Path(os.environ["FAKE_RATE_STATE"])
+	if url.path == "/api/auth/login" and '\"admin\"' in data:
+		status = 403
+	elif url.path == "/api/auth/login":
+		status = 204
+	elif url.path == "/api/catalog":
+		count = int(state_file.read_text(encoding="utf-8")) if state_file.exists() else 0
+		limit = int(os.environ["API_RATE_LIMIT_PERMIT_LIMIT"])
+		if count >= limit:
+			status = 429
+			state_file.write_text("0", encoding="utf-8")
+		else:
+			status = 200
+			state_file.write_text(str(count + 1), encoding="utf-8")
+	elif "openapi" in url.path:
+		status = 404
+	else:
+		status = 200
+if status == 429 and "-D" in args:
+	Path(args[args.index("-D") + 1]).write_text("HTTP/1.1 429 Too Many Requests\\r\\nRetry-After: 1\\r\\n\\r\\n", encoding="utf-8")
+if "-o" in args and args[args.index("-o") + 1] != "/dev/null":
+	Path(args[args.index("-o") + 1]).write_text("problem" if status >= 400 else "{}", encoding="utf-8")
+if "-w" in args:
+	print(status)
+elif "-f" not in args and "-fS" not in args and "-fsS" not in args:
+	print("{}")
+else:
+	print("404" if status == 404 else '<div id="root"></div>')
+if status >= 400 and any(arg in ("-f", "-fS", "-fsS") for arg in args):
 	sys.exit(22)
-print("404" if "openapi" in url.path else '<div id="root"></div>')
 '''
 
 FAKE_LOCK_CHECK = '''
@@ -124,6 +158,9 @@ class DeployTestScriptTests(unittest.TestCase):
 		self.lock_check = self.tmp / "fake_lock_check.py"
 		self.lock_check.write_text(FAKE_LOCK_CHECK, encoding="utf-8", newline="\n")
 		write_shim(tools, "python3", PYTHON3_SHIM.format(python=sys.executable))
+		write_shim(tools, "sleep", NOOP_SLEEP_SHIM)
+		self.rate_state = self.tmp / "rate-state"
+		self.rate_state.write_text("0", encoding="utf-8")
 		self.env_file = self.tmp / "deploy.env"
 		self.env_file.write_text(ENV_TEXT, encoding="utf-8", newline="\n")
 		# A copy of the deployed configuration files: the script locates the Git repository from the
@@ -135,6 +172,7 @@ class DeployTestScriptTests(unittest.TestCase):
 		# The fake tools come first; then the directory of the bash in use (its dirname/seq/sleep helpers on
 		# Windows), so the launcher-independent PATH order is fully controlled here.
 		self.base_env["PATH"] = os.pathsep.join([str(tools), str(Path(self.bash).parent), self.base_env.get("PATH", "")])
+		self.base_env["FAKE_RATE_STATE"] = self.rate_state.as_posix()
 
 	def make_checkout(self, root):
 		"""Copy of the two files the script reads from a checkout (compose file and web Caddyfile)."""
@@ -160,6 +198,7 @@ class DeployTestScriptTests(unittest.TestCase):
 					"CHECK_PUBLIC": check_public, "FAKE_LOG": self.log.as_posix()})
 		env.update(extra_env or {})
 		self.log.write_text("", encoding="utf-8")
+		self.rate_state.write_text("0", encoding="utf-8")
 		return subprocess.run([self.bash, DEPLOY.as_posix(), *args], cwd=str(cwd or self.tmp), env=env,
 							  capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
 
@@ -187,8 +226,8 @@ class DeployTestScriptTests(unittest.TestCase):
 				self.assertNotEqual(arg, "--insecure", argv)
 
 	def assert_nothing_started(self):
-		self.assertFalse([a for a in self.calls("DOCKER") if "config" in a or "up" in a], self.calls("DOCKER"))
-		self.assertEqual(self.calls("LOCKCHECK"), [])
+		self.assertFalse([a for a in self.calls("DOCKER") if "up" in a or "load" in a or "tag" in a], self.calls("DOCKER"))
+		self.assertFalse([a for a in self.calls("CURL")], self.calls("CURL"))
 
 	def git_repo(self):
 		"""A committed checkout under TEMP: returns (root, HEAD, compose file inside it)."""
@@ -237,7 +276,7 @@ class DeployTestScriptTests(unittest.TestCase):
 		self.assertEqual(api_calls[0][api_calls[0].index("-H") + 1], "Host: test.example.com")
 		self.assert_no_insecure_curl()
 
-	def test_public_check_uses_strict_tls_through_the_host_caddy(self):
+	def test_public_check_uses_strict_tls_and_verifies_admin_and_rate_limit_safety(self):
 		self.write_lock()
 		result = self.run_deploy(approval="yes", check_public="yes")
 		self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -247,16 +286,25 @@ class DeployTestScriptTests(unittest.TestCase):
 			self.assertEqual(argv[argv.index("--resolve") + 1], "test.example.com:443:127.0.0.1")
 		urls = [a[-1] for a in public]
 		for url in ("https://test.example.com/api/health/ready", "https://test.example.com/",
-					"https://test.example.com/app/", "https://test.example.com/openapi/v1/generated.json"):
+					"https://test.example.com/app/", "https://test.example.com/openapi/v1/generated.json",
+					"https://test.example.com/api/auth/login", "https://test.example.com/api/catalog"):
 			self.assertIn(url, urls)
+		admin = next(a for a in public if a[-1].endswith("/api/auth/login") and '"admin"' in a[a.index("--data") + 1])
+		self.assertIn("--data", admin)
+		self.assertGreaterEqual(sum(a[-1].endswith("/api/catalog") for a in public), 7)
+		self.assertIn("public synthetic admin login: HTTP 403", result.stdout)
+		self.assertIn("public API rate limit: HTTP 429", result.stdout)
+		self.assertIn("public API rate-limit recovery: HTTP 200", result.stdout)
 		self.assert_no_insecure_curl()
 
-	def test_check_only_runs_the_health_gates_and_starts_nothing(self):
+	def test_check_only_verifies_the_candidate_and_health_without_starting_anything(self):
 		self.write_lock()
 		result = self.run_deploy(approval="yes", args=["--check"])
 		self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 		self.assertIn("TEST STAND PASS", result.stdout)
-		self.assert_nothing_started()
+		self.assertIn("exact source revision", result.stdout)
+		self.assertFalse([a for a in self.calls("DOCKER") if "up" in a or "load" in a or "tag" in a])
+		self.assertEqual(len(self.calls("LOCKCHECK")), 1)
 		self.assertTrue(self.calls("CURL"))
 
 	def test_lock_check_failure_stops_before_compose_up(self):
@@ -303,6 +351,18 @@ class DeployTestScriptTests(unittest.TestCase):
 		result = self.run_deploy(approval="yes", env_text=env_text, extra_env={"SYNTHETIC_AUTH_APPROVED": "yes"})
 		self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 		self.assertIn("effective Auth__AllowSyntheticAuth=true", result.stdout)
+
+	def test_refuses_public_synthetic_admin_and_non_positive_rate_limits(self):
+		self.write_lock()
+		for old, new, message in (
+			("AUTH_ALLOW_SYNTHETIC_ADMIN_AUTH=false", "AUTH_ALLOW_SYNTHETIC_ADMIN_AUTH=true", "must remain false"),
+			("API_RATE_LIMIT_PERMIT_LIMIT=30", "API_RATE_LIMIT_PERMIT_LIMIT=0", "must be a positive integer"),
+			("API_RATE_LIMIT_WINDOW_SECONDS=10", "API_RATE_LIMIT_WINDOW_SECONDS=-1", "must be a positive integer"),
+		):
+			result = self.run_deploy(approval="yes", env_text=ENV_TEXT.replace(old, new))
+			self.assertEqual(result.returncode, 1, new)
+			self.assertIn(message, result.stderr, new)
+			self.assert_nothing_started()
 
 	def test_refuses_keys_that_are_not_stand_variables(self):
 		self.write_lock()
@@ -351,6 +411,14 @@ class DeployTestScriptTests(unittest.TestCase):
 		self.write_lock(head)
 		result = self.run_deploy(approval="yes", cwd=repo, compose_file=compose_file)
 		self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+	def test_check_only_refuses_an_image_export_from_another_revision(self):
+		repo, _, compose_file = self.git_repo()
+		self.write_lock("f" * 40)
+		result = self.run_deploy(approval=None, args=["--check"], cwd=repo, compose_file=compose_file)
+		self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+		self.assertIn("images.lock.json was exported from", result.stderr)
+		self.assertFalse([a for a in self.calls("DOCKER") if "up" in a])
 
 	def test_refuses_a_dirty_checkout_of_the_deployed_configuration(self):
 		repo, head, compose_file = self.git_repo()

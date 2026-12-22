@@ -7,12 +7,13 @@ import { formatDv } from '../../lib/format';
 export function WorldCard({ world }: { world: WorldView }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.language;
+  const isChapter = world.scenarioId === 'first-home';
 
   return (
     <Card className="flex flex-col gap-3">
       <div className="flex items-start justify-between gap-3">
-        <CardTitle className="text-base">{world.worldId}</CardTitle>
-        <Badge>{t('worlds.version', { version: world.version })}</Badge>
+        <CardTitle className="text-base">{isChapter ? t('chapter.title') : world.worldId}</CardTitle>
+        <Badge>{isChapter ? t('worlds.chapter') : t('worlds.version', { version: world.version })}</Badge>
       </div>
       <CardDescription>
         {world.participants
@@ -24,7 +25,9 @@ export function WorldCard({ world }: { world: WorldView }) {
       </p>
       <div className="mt-auto">
         <Button asChild>
-          <Link to={`/worlds/${world.worldId}`}>{t('worlds.open')}</Link>
+          <Link to={isChapter ? `/chapters/${world.worldId}` : `/worlds/${world.worldId}`}>
+            {t(isChapter ? 'worlds.continueChapter' : 'worlds.open')}
+          </Link>
         </Button>
       </div>
     </Card>

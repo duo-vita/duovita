@@ -26,7 +26,11 @@ Orval-generated `@duovita/api-client`. The dev server proxies `/api` and `/hubs`
 No endpoint is invented; a contract change requires regenerating the client.
 
 Synthetic identities: `alice`, `bob` (participants of `demo-world-1`), `mallory` (outsider, 403),
-`admin` (used by the admin console).
+`admin` (used by the admin console). The seeded Feature 002 chapter `first-home-alice-bob`
+(arrival stage, alice/bob pair) is reachable from the worlds list; the chapter routes live under
+`src/pages/FirstHomeChapterPage.tsx` and `src/pages/ChapterCompletePage.tsx`. Pair invitations
+(#50) accept a manually entered one-time token on `src/pages/PairInvitationPage.tsx`; the token
+is never read from or written to a navigation URL.
 
 ## Sign-in and session state
 
@@ -41,7 +45,10 @@ from `history.state`, so reloading `/login` does not repeat it).
 ## Live updates
 
 `useWorldLiveUpdates` connects to `/hubs/worlds` and invalidates the world and purchase caches on
-`purchaseProposed`, `purchaseConfirmed` and `worldUpdated`. The approved contract documents the
+`purchaseProposed`, `purchaseConfirmed` and `worldUpdated`; while a chapter is open it also
+subscribes to `chapterChanged` and refetches the actor-private chapter projection (the
+`chapterContract` mock keeps pre-command `expectedWorldVersion` values to mirror the real
+staleness rule `stored + 1 == current`). The approved contract documents the
 server-side group `world:{worldId}` but **does not define a client-side join invocation**; the
 wrapper therefore does not invent one. Pass `joinMethodName` to `createWorldHub` only if the
 backend publishes a method name. If the hub is unavailable the UI degrades to the explicit

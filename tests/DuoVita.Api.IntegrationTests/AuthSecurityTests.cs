@@ -487,12 +487,13 @@ public sealed class AuthSecurityTests : IClassFixture<ApiFixture>
     }
 
     [Fact]
-    public async Task Production_WithExplicitOptIn_IssuesOnlySecureCookies()
+    public async Task Production_WithExplicitParticipantAndAdminOptIns_IssuesOnlySecureCookies()
     {
         using var factory = _fixture.CreateIsolatedFactory(builder =>
         {
             builder.UseEnvironment("Production");
             builder.UseSetting("Auth:AllowSyntheticAuth", "true");
+            builder.UseSetting("Auth:AllowSyntheticAdminAuth", "true");
         });
         using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
         {

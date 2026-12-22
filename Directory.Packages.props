@@ -18,6 +18,8 @@
 	<PackageVersion Include="Aspire.Hosting.AppHost" Version="17.0.2" />
 	<PackageVersion Include="Aspire.Hosting.Dotnet" Version="17.0.2" />
 	<PackageVersion Include="Aspire.Hosting.PostgreSQL" Version="17.0.2" />
+	<!-- Explicit override of the transitive Aspire dependency: 18.1.0 has a known high severity vulnerability (GHSA-r5w3-c3gf-w53h). -->
+	<PackageVersion Include="YamlDotNet" Version="18.1.2" />
 
 	<!-- EF Core / Npgsql (Relational pinned explicitly: the Npgsql provider accepts an older Relational patch, which ships a split graph in Docker publish) -->
 	<PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.16" />

@@ -7,7 +7,7 @@
 #
 # Operator variables (shell environment; setting them inside the env file is refused):
 #   APPROVAL=yes               required for any change; without it the script refuses
-#   --check                    only run the health checks (local and public) and exit
+#   --check                    verify the exact revision/images plus health, TLS and public safety gates
 #   ENV_FILE                   default deploy/.env (chmod 600, outside Git)
 #   COMPOSE_FILE               default infra/test/compose.test.yaml
 #   IMAGES_DIR                 CI export directory (images.lock.json, SHA256SUMS, *.tar.gz); default ./images
@@ -55,7 +55,8 @@ fi
 # LD_PRELOAD, DOCKER_HOST, COMPOSE_PROJECT_NAME... from a file must never reach the tools below.
 stand_keys="DUOVITA_PROJECT DUOVITA_DOMAIN APP_PORT API_PORT DB_NAME DB_USER DB_PASSWORD API_IMAGE"
 stand_keys="$stand_keys WORKER_IMAGE MIGRATIONS_IMAGE WEB_IMAGE MIGRATIONS_COMMAND WEB_CADDYFILE"
-stand_keys="$stand_keys AUTH_ALLOW_SYNTHETIC_AUTH SYNTHETIC_AUTH_APPROVAL_REF"
+stand_keys="$stand_keys AUTH_ALLOW_SYNTHETIC_AUTH AUTH_ALLOW_SYNTHETIC_ADMIN_AUTH SYNTHETIC_AUTH_APPROVAL_REF"
+stand_keys="$stand_keys API_RATE_LIMIT_PERMIT_LIMIT API_RATE_LIMIT_WINDOW_SECONDS"
 stand_keys="$stand_keys API_UID API_GID WORKER_UID WORKER_GID MIGRATIONS_UID MIGRATIONS_GID"
 while IFS= read -r line || [[ -n "$line" ]]; do
   line="${line%$'\r'}"
@@ -80,7 +81,8 @@ while IFS= read -r line || [[ -n "$line" ]]; do
 done < "$ENV_FILE"
 
 required=(DUOVITA_PROJECT DUOVITA_DOMAIN APP_PORT API_PORT DB_NAME DB_USER DB_PASSWORD
-  API_IMAGE WORKER_IMAGE MIGRATIONS_IMAGE WEB_IMAGE MIGRATIONS_COMMAND WEB_CADDYFILE)
+  API_IMAGE WORKER_IMAGE MIGRATIONS_IMAGE WEB_IMAGE MIGRATIONS_COMMAND WEB_CADDYFILE
+  AUTH_ALLOW_SYNTHETIC_ADMIN_AUTH API_RATE_LIMIT_PERMIT_LIMIT API_RATE_LIMIT_WINDOW_SECONDS)
 for var in "${required[@]}"; do
   [[ -n "${!var:-}" ]] || fail "$var is required in $ENV_FILE"
 done
@@ -113,10 +115,10 @@ done
 [[ "$LOAD_IMAGES" == yes || "$LOAD_IMAGES" == no ]] || fail "LOAD_IMAGES must be yes or no (got: $LOAD_IMAGES)"
 [[ "$CHECK_PUBLIC" == yes || "$CHECK_PUBLIC" == no ]] || fail "CHECK_PUBLIC must be yes or no (got: $CHECK_PUBLIC)"
 
-# Synthetic password-less login (admin-capable sessions): off unless the owner decided otherwise for
-# this test stand AND the operator passes SYNTHETIC_AUTH_APPROVED=yes. The value is reduced to exactly
-# `true` or `false` (case and surrounding whitespace ignored, as .NET parses it); the canonical value is
-# what Compose, the structural guard and the API see.
+# Synthetic password-less participant login is off unless the owner decided otherwise for this test
+# stand AND the operator passes SYNTHETIC_AUTH_APPROVED=yes. The value is reduced to exactly `true` or
+# `false` (case and surrounding whitespace ignored, as .NET parses it). Admin login is separate and is
+# validated as false below.
 raw_synthetic="${AUTH_ALLOW_SYNTHETIC_AUTH:-false}"
 synthetic="$(printf '%s' "$raw_synthetic" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
 [[ "$synthetic" == true || "$synthetic" == false ]] || fail "AUTH_ALLOW_SYNTHETIC_AUTH must be true or false (got: '$raw_synthetic')"
@@ -125,6 +127,17 @@ if [[ "$synthetic" == true ]]; then
   [[ "$SYNTHETIC_AUTH_APPROVED" == yes ]] || fail "AUTH_ALLOW_SYNTHETIC_AUTH=true needs SYNTHETIC_AUTH_APPROVED=yes (recorded owner decision for the test stand)"
   [[ -n "${SYNTHETIC_AUTH_APPROVAL_REF:-}" ]] || fail "AUTH_ALLOW_SYNTHETIC_AUTH=true needs SYNTHETIC_AUTH_APPROVAL_REF in $ENV_FILE (who decided, when, where)"
 fi
+
+raw_admin="${AUTH_ALLOW_SYNTHETIC_ADMIN_AUTH:-false}"
+synthetic_admin="$(printf '%s' "$raw_admin" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
+[[ "$synthetic_admin" == false ]] || fail "AUTH_ALLOW_SYNTHETIC_ADMIN_AUTH must remain false on the public TEST stand (got: '$raw_admin')"
+export AUTH_ALLOW_SYNTHETIC_ADMIN_AUTH="$synthetic_admin"
+
+rate_permit="${API_RATE_LIMIT_PERMIT_LIMIT}"
+rate_window="${API_RATE_LIMIT_WINDOW_SECONDS}"
+[[ "$rate_permit" =~ ^[1-9][0-9]*$ ]] || fail "API_RATE_LIMIT_PERMIT_LIMIT must be a positive integer (got: '$rate_permit')"
+[[ "$rate_window" =~ ^[1-9][0-9]*$ ]] || fail "API_RATE_LIMIT_WINDOW_SECONDS must be a positive integer (got: '$rate_window')"
+export API_RATE_LIMIT_PERMIT_LIMIT="$rate_permit" API_RATE_LIMIT_WINDOW_SECONDS="$rate_window"
 
 compose() { docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" "$@"; }
 
@@ -161,9 +174,8 @@ on_failure() {
   fail "${1:-health check did not pass}"
 }
 
-if [[ "$CHECK_ONLY" == no ]]; then
-  git_state
-  case "$checkout" in
+git_state
+case "$checkout" in
     checkout)
       # The deployed configuration must be the committed one: a locally modified or untracked file under
       # infra/test or scripts/ops would deploy something the accepted revision does not contain.
@@ -174,7 +186,7 @@ if [[ "$CHECK_ONLY" == no ]]; then
     none)
       echo "WARNING: not a Git checkout; the clean-checkout and lock-revision checks are skipped" >&2
       ;;
-  esac
+esac
 
   # Compose resolves a relative bind-mount source against the Compose file's directory (infra/test/), not
   # the checkout root. Fail here with a clear message instead of mounting an empty directory as the Caddyfile.
@@ -188,7 +200,8 @@ if [[ "$CHECK_ONLY" == no ]]; then
   # no host networking or privileged containers, the approved host and the validated login posture.
   compose config --format json | python3 -c '
 import json, sys
-cfg = json.load(sys.stdin); domain, synthetic, project = sys.argv[1], sys.argv[2], sys.argv[3]
+cfg = json.load(sys.stdin)
+domain, synthetic, synthetic_admin, rate_permit, rate_window, project = sys.argv[1:]
 services = cfg.get("services") or {}
 expected = {"migrate", "api", "worker", "web"}
 errors = []
@@ -203,12 +216,15 @@ for name, service in services.items():
 env = (services.get("api") or {}).get("environment") or {}
 if env.get("AllowedHosts") != domain: errors.append("api AllowedHosts=%r, expected %s" % (env.get("AllowedHosts"), domain))
 if str(env.get("Auth__AllowSyntheticAuth", "")).strip().lower() != synthetic: errors.append("api Auth__AllowSyntheticAuth differs from the validated value")
+if str(env.get("Auth__AllowSyntheticAdminAuth", "")).strip().lower() != synthetic_admin: errors.append("api Auth__AllowSyntheticAdminAuth differs from the disabled public-stand value")
+if str(env.get("ApiRateLimit__PermitLimit", "")) != rate_permit: errors.append("api ApiRateLimit__PermitLimit differs from the validated value")
+if str(env.get("ApiRateLimit__WindowSeconds", "")) != rate_window: errors.append("api ApiRateLimit__WindowSeconds differs from the validated value")
 for error in errors: print("ERROR: " + error, file=sys.stderr)
 sys.exit(1 if errors else 0)
-' "$DUOVITA_DOMAIN" "$synthetic" "$DUOVITA_PROJECT" || fail "effective Compose configuration is not an application-only loopback stand"
-  echo "    effective Auth__AllowSyntheticAuth=${synthetic} AllowedHosts=${DUOVITA_DOMAIN} services=migrate,api,worker,web"
+' "$DUOVITA_DOMAIN" "$synthetic" "$synthetic_admin" "$rate_permit" "$rate_window" "$DUOVITA_PROJECT" || fail "effective Compose configuration is not an application-only loopback stand"
+  echo "    effective Auth__AllowSyntheticAuth=${synthetic} Auth__AllowSyntheticAdminAuth=${synthetic_admin} ApiRateLimit=${rate_permit}/${rate_window}s AllowedHosts=${DUOVITA_DOMAIN} services=migrate,api,worker,web"
 
-  if [[ "$LOAD_IMAGES" == yes ]]; then
+  if [[ "$CHECK_ONLY" == no && "$LOAD_IMAGES" == yes ]]; then
     [[ -f "$IMAGES_DIR/images.lock.json" && -f "$IMAGES_DIR/SHA256SUMS" ]] || fail "CI export incomplete in $IMAGES_DIR (images.lock.json and SHA256SUMS required)"
     echo "==> Verifying and loading the CI image export in $IMAGES_DIR"
     ( cd "$IMAGES_DIR" && sha256sum --quiet -c SHA256SUMS ) || fail "image tarballs do not match SHA256SUMS"
@@ -237,21 +253,23 @@ for image in lock.get("images", []):
   fi
 
   [[ -f "$IMAGES_DIR/images.lock.json" ]] || fail "images.lock.json not found in $IMAGES_DIR"
-  # The export must come from the revision this checkout is at (the script and the Compose file are read
-  # from it), so one revision's images are never started with another revision's configuration.
+  # Every deploy and --check pins the running images to one complete source revision. A check against
+  # plain copied files still validates the lock and image IDs; a checkout additionally requires HEAD.
+  if ! lock_revision="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get("sourceRevision", ""))' "$IMAGES_DIR/images.lock.json" 2>/dev/null)"; then
+    fail "cannot read $IMAGES_DIR/images.lock.json (not valid JSON)"
+  fi
+  [[ "$lock_revision" =~ ^[0-9a-f]{40}$ ]] || fail "images.lock.json has no full source revision"
   if [[ "$checkout" == checkout ]]; then
-    if ! lock_revision="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8")).get("sourceRevision", ""))' "$IMAGES_DIR/images.lock.json" 2>/dev/null)"; then
-      fail "cannot read $IMAGES_DIR/images.lock.json (not valid JSON)"
-    fi
-    [[ "$lock_revision" =~ ^[0-9a-f]{40}$ ]] || fail "images.lock.json has no full source revision"
     [[ "$lock_revision" == "$(git -C "$checkout_root" rev-parse HEAD)" ]] || fail "images.lock.json was exported from $lock_revision but this checkout is at $(git -C "$checkout_root" rev-parse HEAD)"
   fi
+  echo "    exact source revision: $lock_revision"
   [[ -f "$LOCK_CHECK" ]] || fail "lock check tool not found: $LOCK_CHECK"
   echo "==> Verifying the local image IDs against $IMAGES_DIR/images.lock.json"
   python3 "$LOCK_CHECK" "$IMAGES_DIR/images.lock.json" \
     "API_IMAGE=$API_IMAGE" "WORKER_IMAGE=$WORKER_IMAGE" "MIGRATIONS_IMAGE=$MIGRATIONS_IMAGE" "WEB_IMAGE=$WEB_IMAGE" \
     || fail "the images on this host are not the ones the CI exported"
 
+if [[ "$CHECK_ONLY" == no ]]; then
   echo "==> Running migrations and starting services (health-gated)"
   compose up -d --wait --wait-timeout 240 --remove-orphans || on_failure "compose up did not bring the stand up"
   for service in api worker web; do
@@ -286,6 +304,63 @@ health_check() {
   fail "$label: $url did not answer in time"
 }
 
+# Public safety gates use the same strict TLS arguments as every public check. The participant session
+# separates the fixed-window partition from the anonymous admin/login probes; when participant login is
+# disabled, the rate probe uses one deterministic forwarded client partition instead.
+public_safety_check() {
+  local public_api="$1" body headers code rejected=no retry_after cookie login_code attempt
+  shift
+  body="$(mktemp)"
+  headers="$(mktemp)"
+  cookie="$(mktemp)"
+  trap "rm -f '$body' '$headers' '$cookie'" EXIT
+
+  code="$(curl -sS -o "$body" -w '%{http_code}' --max-time 15 "$@" \
+    -H 'Content-Type: application/json' --data '{"userName":"admin"}' \
+    "$public_api/api/auth/login")" || fail "public admin login probe did not complete"
+  [[ "$code" == 403 ]] || fail "public admin login must return 403 (got HTTP $code)"
+  echo "    public synthetic admin login: HTTP $code"
+
+  if [[ "$synthetic" == true ]]; then
+    login_code="$(curl -sS -o "$body" -w '%{http_code}' --max-time 15 "$@" \
+      -c "$cookie" -H 'Content-Type: application/json' --data '{"userName":"alice"}' \
+      "$public_api/api/auth/login")" || fail "participant login for the rate-limit probe did not complete"
+    [[ "$login_code" == 204 ]] || fail "participant login for the rate-limit probe must return 204 (got HTTP $login_code)"
+  else
+    : > "$cookie"
+  fi
+
+  for ((attempt = 0; attempt <= rate_permit + 1; attempt++)); do
+    if [[ "$synthetic" == true ]]; then
+      code="$(curl -sS -o "$body" -D "$headers" -w '%{http_code}' --max-time 15 "$@" \
+        -b "$cookie" "$public_api/api/catalog")" || fail "rate-limit probe did not complete"
+    else
+      code="$(curl -sS -o "$body" -D "$headers" -w '%{http_code}' --max-time 15 "$@" \
+        -H 'X-Forwarded-For: 198.51.100.46' "$public_api/api/catalog")" || fail "rate-limit probe did not complete"
+    fi
+    if [[ "$code" == 429 ]]; then
+      rejected=yes
+      break
+    fi
+    [[ "$code" == 200 ]] || fail "rate-limit probe expected 200 before rejection (got HTTP $code)"
+  done
+  [[ "$rejected" == yes ]] || fail "low-volume rate limit did not return 429 within $((rate_permit + 2)) requests"
+  retry_after="$(grep -i '^Retry-After:' "$headers" | tail -1 | tr -d '\r' | cut -d ' ' -f2- || true)"
+  [[ "$retry_after" =~ ^[1-9][0-9]*$ ]] || fail "429 response did not include a valid Retry-After header"
+  echo "    public API rate limit: HTTP 429 (Retry-After=${retry_after}s)"
+
+  sleep "$((retry_after + 1))"
+  if [[ "$synthetic" == true ]]; then
+    code="$(curl -sS -o "$body" -w '%{http_code}' --max-time 15 "$@" -b "$cookie" \
+      "$public_api/api/catalog")" || fail "post-window recovery probe did not complete"
+  else
+    code="$(curl -sS -o "$body" -w '%{http_code}' --max-time 15 "$@" \
+      -H 'X-Forwarded-For: 198.51.100.46' "$public_api/api/catalog")" || fail "post-window recovery probe did not complete"
+  fi
+  [[ "$code" == 200 ]] || fail "API rate limit did not recover after its window (got HTTP $code)"
+  echo "    public API rate-limit recovery: HTTP $code"
+}
+
 echo "==> Checking the stand on the loopback ports"
 api="http://127.0.0.1:$API_PORT"
 web="http://127.0.0.1:$APP_PORT"
@@ -314,9 +389,10 @@ if [[ "$CHECK_PUBLIC" == yes ]]; then
     on_failure
   fi
   echo "    OpenAPI stays internal through the host Caddy: HTTP $code"
+  public_safety_check "https://$DUOVITA_DOMAIN" "${resolve[@]}"
 fi
 
 if [[ "$CHECK_ONLY" == no ]]; then
   compose ps
 fi
-echo "TEST STAND PASS: https://$DUOVITA_DOMAIN/ (landing), /app/ (client), /api/health/ready"
+echo "TEST STAND PASS: revision=$lock_revision, strict TLS, public admin denied, rate limit 429/recovered, /app/ healthy"

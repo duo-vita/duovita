@@ -1,15 +1,19 @@
+using System.Text.Json;
 using DuoVita.Application;
 using DuoVita.Contracts;
+using DuoVita.Domain;
 using Microsoft.EntityFrameworkCore;
 
 namespace DuoVita.Infrastructure.Persistence;
 
 /// <summary>
-/// Read-only projections for world queries. Writes go through the world grain only. Purchases are
-/// loaded in one query per request (batched by world ids) instead of one query per world.
+/// Read-only projections for world queries. Writes go through the world grain only. Chapter reads
+/// are projected for one actor so unrevealed partner wishes never enter the response graph.
 /// </summary>
 public sealed class WorldReadModel(DuoVitaDbContext dbContext) : IWorldReadModel
 {
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
     public async Task<IReadOnlyList<WorldView>> ListWorldsAsync(
         string userName,
         bool isAdmin,
@@ -21,9 +25,29 @@ public sealed class WorldReadModel(DuoVitaDbContext dbContext) : IWorldReadModel
             .Include(world => world.Inventory)
             .AsQueryable();
 
-        if (!isAdmin)
+        if (isAdmin)
         {
-            query = query.Where(world => world.Participants.Any(participant => participant.UserName == userName));
+            // Admin keeps the legacy spectator view; chapter membership is never an admin surface.
+            query = query.Where(world => world.ScenarioDefinitionId == null);
+        }
+        else
+        {
+            // One authorization surface: chapter worlds require the same fully-consented active
+            // membership as the chapter read (GetChapterAsync/ListLiveWorldIdsAsync); stale consent
+            // or privacy policy must not expose chapter state through the worlds list.
+            query = query.Where(world => world.Lifecycle != "ended" && world.Participants.Any(participant =>
+                participant.UserName == userName &&
+                ((world.ScenarioDefinitionId == null &&
+                  (participant.MembershipStatus == null || participant.MembershipStatus == "active")) ||
+                 (world.ScenarioDefinitionId != null &&
+                  participant.MembershipStatus == "active" &&
+                  participant.ActiveConsentVersion == PairInvitationService.ActiveConsentVersion &&
+                  participant.PrivacyVersion == PairInvitationService.CurrentPrivacyVersion &&
+                  participant.AdultConfirmed == true &&
+                  participant.PrivacyAcknowledged == true &&
+                  participant.ParticipantId != null &&
+                  participant.JoinedAtUtc != null &&
+                  participant.ExitedAtUtc == null))));
         }
 
         var worlds = await query.OrderBy(world => world.WorldId).ToListAsync(cancellationToken);
@@ -37,7 +61,8 @@ public sealed class WorldReadModel(DuoVitaDbContext dbContext) : IWorldReadModel
     {
         var purchases = await dbContext.Purchases
             .AsNoTracking()
-            .Where(purchase => purchase.WorldId == worldId)
+            .Where(purchase => purchase.WorldId == worldId && dbContext.Worlds.Any(world =>
+                world.WorldId == purchase.WorldId && world.ScenarioDefinitionId == null))
             .OrderBy(purchase => purchase.CreatedAtUtc)
             .ToListAsync(cancellationToken);
 
@@ -49,6 +74,7 @@ public sealed class WorldReadModel(DuoVitaDbContext dbContext) : IWorldReadModel
         var worlds = await dbContext.Worlds
             .AsNoTracking()
             .Include(world => world.Participants)
+            .Where(world => world.ScenarioDefinitionId == null)
             .OrderBy(world => world.WorldId)
             .ToListAsync(cancellationToken);
 
@@ -63,6 +89,206 @@ public sealed class WorldReadModel(DuoVitaDbContext dbContext) : IWorldReadModel
                 (purchases.GetValueOrDefault(world.WorldId) ?? []).Select(ToPurchaseView).ToList()))
             .ToList();
     }
+
+    public Task<bool> IsLegacyWorldAsync(string worldId, CancellationToken cancellationToken) =>
+        dbContext.Worlds.AsNoTracking().AnyAsync(
+            world => world.WorldId == worldId && world.ScenarioDefinitionId == null,
+            cancellationToken);
+
+    public async Task<IReadOnlyList<string>> ListLiveWorldIdsAsync(
+        string actorUserName,
+        CancellationToken cancellationToken) => await dbContext.Worlds
+        .AsNoTracking()
+        .Where(world => world.Lifecycle != "ended" && world.Participants.Any(participant =>
+            participant.UserName == actorUserName &&
+            ((world.ScenarioDefinitionId == null &&
+              (participant.MembershipStatus == null || participant.MembershipStatus == "active")) ||
+             (world.ScenarioDefinitionId != null &&
+              participant.MembershipStatus == "active" &&
+              participant.ActiveConsentVersion == PairInvitationService.ActiveConsentVersion &&
+              participant.PrivacyVersion == PairInvitationService.CurrentPrivacyVersion &&
+              participant.AdultConfirmed == true &&
+              participant.PrivacyAcknowledged == true &&
+              participant.ParticipantId != null &&
+              participant.JoinedAtUtc != null &&
+              participant.ExitedAtUtc == null))))
+        .OrderBy(world => world.WorldId)
+        .Select(world => world.WorldId)
+        .ToListAsync(cancellationToken);
+
+    public async Task<ChapterMembershipSnapshot?> GetChapterMembershipAsync(
+        string chapterId,
+        string actorUserName,
+        CancellationToken cancellationToken)
+    {
+        var row = await dbContext.Worlds
+            .AsNoTracking()
+            .Where(world => world.WorldId == chapterId && world.ScenarioDefinitionId != null)
+            .SelectMany(world => world.Participants
+                .Where(participant => participant.UserName == actorUserName)
+                .Select(participant => new
+                {
+                    Participant = participant,
+                    HasExitedMember = world.Participants.Any(candidate =>
+                        candidate.MembershipStatus == "exited"),
+                }))
+            .SingleOrDefaultAsync(cancellationToken);
+        var membership = row?.Participant;
+
+        if (membership?.ParticipantId is null ||
+            membership.MembershipStatus is null ||
+            (row!.HasExitedMember &&
+             !string.Equals(membership.MembershipStatus, "exited", StringComparison.Ordinal)))
+        {
+            return null;
+        }
+        return new ChapterMembershipSnapshot(
+            membership.WorldId,
+            membership.UserName,
+            membership.ParticipantId,
+            membership.Order,
+            Enum.Parse<MembershipStatus>(membership.MembershipStatus, ignoreCase: true),
+            membership.ActiveConsentVersion,
+            ConsentIsCurrent: string.Equals(
+                membership.ActiveConsentVersion,
+                PairInvitationService.ActiveConsentVersion,
+                StringComparison.Ordinal) && string.Equals(
+                membership.PrivacyVersion,
+                PairInvitationService.CurrentPrivacyVersion,
+                StringComparison.Ordinal),
+            AdultConfirmed: membership.AdultConfirmed == true,
+            PrivacyAcknowledged: membership.PrivacyAcknowledged == true,
+            membership.JoinedAtUtc,
+            membership.ExitedAtUtc);
+    }
+
+    public async Task<ChapterReadView?> GetChapterAsync(
+        string chapterId,
+        string actorUserName,
+        CancellationToken cancellationToken)
+    {
+        var world = await dbContext.Worlds
+            .AsNoTracking()
+            .Include(chapter => chapter.Participants)
+            .Include(chapter => chapter.Inventory)
+            .Include(chapter => chapter.Wishes)
+            .Include(chapter => chapter.FinishRequest)
+            .Include(chapter => chapter.Keepsake)
+            .SingleOrDefaultAsync(chapter =>
+                chapter.WorldId == chapterId && chapter.ScenarioDefinitionId != null,
+                cancellationToken);
+
+        if (world is null || string.Equals(world.Lifecycle, "ended", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var participants = world.Participants.OrderBy(participant => participant.Order).ToList();
+        var actor = participants.SingleOrDefault(participant =>
+            string.Equals(participant.UserName, actorUserName, StringComparison.Ordinal));
+        if (!IsActiveMembership(actor))
+        {
+            return null;
+        }
+
+        var partner = participants.SingleOrDefault(participant => participant.UserName != actor!.UserName);
+        var partnerWish = partner?.ParticipantId is null
+            ? null
+            : world.Wishes.SingleOrDefault(wish => wish.ParticipantId == partner.ParticipantId);
+        var actorWish = actor!.ParticipantId is null
+            ? null
+            : world.Wishes.SingleOrDefault(wish => wish.ParticipantId == actor.ParticipantId);
+        var wishesRevealed = world.Wishes.Count == 2 &&
+            world.Wishes.All(wish => string.Equals(wish.Status, "revealed", StringComparison.Ordinal));
+        var ended = string.Equals(world.Lifecycle, "ended", StringComparison.Ordinal);
+        var proposals = await dbContext.Purchases
+            .AsNoTracking()
+            .Where(purchase => purchase.WorldId == chapterId && purchase.ExpectedWorldVersion != null)
+            .OrderBy(purchase => purchase.CreatedAtUtc)
+            .ThenBy(purchase => purchase.PurchaseId)
+            .Select(purchase => ToChapterProposalReadView(purchase))
+            .ToListAsync(cancellationToken);
+
+        return new ChapterReadView(
+            world.WorldId,
+            world.Version,
+            Required(world.ScenarioDefinitionId, nameof(world.ScenarioDefinitionId)),
+            Required(world.ScenarioDefinitionVersion, nameof(world.ScenarioDefinitionVersion)),
+            Required(world.ScenarioSnapshotHash, nameof(world.ScenarioSnapshotHash)),
+            Required(world.ScenarioSnapshotJson, nameof(world.ScenarioSnapshotJson)),
+            Required(world.Lifecycle, nameof(world.Lifecycle)),
+            world.Budget,
+            world.Currency,
+            world.CreatedAtUtc,
+            world.CompletedAtUtc,
+            world.EndedAtUtc,
+            new ChapterActorReadView(
+                actor.UserName,
+                Required(actor.ParticipantId, nameof(actor.ParticipantId)),
+                actorWish is null ? null : ToWishReadView(actorWish)),
+            ended || partner is null
+                ? null
+                : new ChapterPartnerReadView(
+                    partner.UserName,
+                    Required(partner.ParticipantId, nameof(partner.ParticipantId)),
+                    partnerWish?.Status,
+                    partnerWish is not null && partnerWish.Status is "submitted" or "revealed"),
+            participants.Select(participant => new ChapterParticipantReadView(
+                    participant.UserName,
+                    Required(participant.ParticipantId, nameof(participant.ParticipantId)),
+                    new LocalizedName(participant.DisplayNameRu, participant.DisplayNameEn),
+                    participant.Order))
+                .ToList(),
+            world.Inventory
+                .OrderBy(item => item.ItemId)
+                .Select(item => new InventoryItemView(item.ItemId, item.Quantity))
+                .ToList(),
+            wishesRevealed && !ended
+                ? world.Wishes.OrderBy(wish => wish.ParticipantId).Select(ToWishReadView).ToList()
+                : [],
+            proposals,
+            ended || world.FinishRequest is null ? null : ToFinishReadView(world.FinishRequest),
+            ended ? null : ToKeepsakeReadView(world.Keepsake));
+    }
+
+    public async Task<PairInvitationReadView?> GetInvitationAsync(
+        Guid invitationId,
+        string actorUserName,
+        CancellationToken cancellationToken) => ToInvitationReadView(await dbContext.SyntheticPairInvitations
+        .AsNoTracking()
+        .SingleOrDefaultAsync(invitation =>
+            invitation.InvitationId == invitationId &&
+            (invitation.InviterUserName == actorUserName || invitation.InviteeUserName == actorUserName),
+            cancellationToken));
+
+    public async Task<PairInvitationReadView?> FindInvitationByTokenHashAsync(
+        string tokenHash,
+        string actorUserName,
+        CancellationToken cancellationToken) => ToInvitationReadView(await dbContext.SyntheticPairInvitations
+        .AsNoTracking()
+        .SingleOrDefaultAsync(invitation =>
+            invitation.TokenHash == tokenHash && invitation.InviteeUserName == actorUserName,
+            cancellationToken));
+
+    public async Task<IReadOnlyList<PairInvitationReadView>> ListInvitationsAsync(
+        string actorUserName,
+        CancellationToken cancellationToken) => await dbContext.SyntheticPairInvitations
+        .AsNoTracking()
+        .Where(invitation =>
+            invitation.InviterUserName == actorUserName || invitation.InviteeUserName == actorUserName)
+        .OrderByDescending(invitation => invitation.CreatedAtUtc)
+        .Select(invitation => new PairInvitationReadView(
+            invitation.InvitationId,
+            invitation.InviterUserName,
+            invitation.InviteeUserName,
+            invitation.Status,
+            invitation.ScenarioDefinitionId,
+            invitation.ScenarioDefinitionVersion,
+            invitation.ExpiresAtUtc,
+            invitation.CreatedAtUtc,
+            invitation.ResolvedAtUtc,
+            invitation.CreatedWorldId))
+        .ToListAsync(cancellationToken);
 
     /// <summary>One query for every world in the request, grouped by world and ordered by creation time.</summary>
     private async Task<Dictionary<string, List<PurchaseEntity>>> LoadPurchasesAsync(
@@ -85,6 +311,97 @@ public sealed class WorldReadModel(DuoVitaDbContext dbContext) : IWorldReadModel
             .ToDictionary(group => group.Key, group => group.ToList(), StringComparer.Ordinal);
     }
 
+    private static bool IsActiveMembership(WorldParticipantEntity? participant) =>
+        participant is not null &&
+        string.Equals(participant.MembershipStatus, "active", StringComparison.Ordinal) &&
+        participant.AdultConfirmed == true &&
+        participant.PrivacyAcknowledged == true &&
+        string.Equals(
+            participant.ActiveConsentVersion,
+            PairInvitationService.ActiveConsentVersion,
+            StringComparison.Ordinal) &&
+        string.Equals(
+            participant.PrivacyVersion,
+            PairInvitationService.CurrentPrivacyVersion,
+            StringComparison.Ordinal) &&
+        participant.ParticipantId is not null &&
+        participant.JoinedAtUtc is not null &&
+        participant.ExitedAtUtc is null;
+
+    private static ChapterWishReadView ToWishReadView(WorldWishEntity wish)
+    {
+        var selections = JsonSerializer.Deserialize<List<string>>(wish.SelectionIdsJson, JsonOptions) ?? [];
+        var reasons = JsonSerializer.Deserialize<Dictionary<string, string>>(wish.ReasonsJson, JsonOptions)
+            ?? new Dictionary<string, string>(StringComparer.Ordinal);
+        return new ChapterWishReadView(
+            wish.ParticipantId,
+            selections,
+            wish.ReserveBudget,
+            reasons,
+            wish.Status,
+            wish.DraftVersion,
+            wish.SubmittedAtUtc,
+            wish.RevealedAtUtc);
+    }
+
+    private static ChapterProposalReadView ToChapterProposalReadView(PurchaseEntity purchase) => new(
+        purchase.PurchaseId,
+        purchase.ItemId,
+        purchase.Quantity,
+        purchase.UnitCost,
+        purchase.TotalCost,
+        purchase.ProposedBy,
+        Required(purchase.ExpectedWorldVersion, nameof(purchase.ExpectedWorldVersion)),
+        purchase.Status,
+        purchase.ResolvedBy,
+        purchase.CreatedAtUtc,
+        purchase.ResolvedAtUtc);
+
+    private static ChapterFinishReadView ToFinishReadView(ChapterFinishRequestEntity finish) => new(
+        finish.FinishRequestId,
+        finish.RecapVersion,
+        finish.RecapHash,
+        finish.RequestedByParticipantId,
+        finish.SecondAgreedByParticipantId,
+        finish.Status,
+        finish.RequestedAtUtc,
+        finish.ResolvedAtUtc);
+
+    private static ChapterKeepsakeReadView? ToKeepsakeReadView(ChapterKeepsakeEntity? keepsake) => keepsake is null
+        ? null
+        : new ChapterKeepsakeReadView(
+            keepsake.KeepsakeId,
+            keepsake.FinalVersion,
+            keepsake.FinalStateHash,
+            keepsake.Balance,
+            JsonSerializer.Deserialize<Dictionary<string, int>>(keepsake.InventorySnapshotJson, JsonOptions)
+                ?? new Dictionary<string, int>(StringComparer.Ordinal),
+            new LocalizedName(keepsake.TitleRu, keepsake.TitleEn),
+            keepsake.ThumbnailReference,
+            keepsake.CreatedAtUtc);
+
+    private static PairInvitationReadView? ToInvitationReadView(SyntheticPairInvitationEntity? invitation) => invitation is null
+        ? null
+        : new PairInvitationReadView(
+            invitation.InvitationId,
+            invitation.InviterUserName,
+            invitation.InviteeUserName,
+            invitation.Status,
+            invitation.ScenarioDefinitionId,
+            invitation.ScenarioDefinitionVersion,
+            invitation.ExpiresAtUtc,
+            invitation.CreatedAtUtc,
+            invitation.ResolvedAtUtc,
+            invitation.CreatedWorldId);
+
+    private static T Required<T>(T? value, string propertyName) where T : struct =>
+        value ?? throw new InvalidDataException($"Chapter {propertyName} is required.");
+
+    private static string Required(string? value, string propertyName) =>
+        string.IsNullOrWhiteSpace(value)
+            ? throw new InvalidDataException($"Chapter {propertyName} is required.")
+            : value;
+
     private static WorldView ToWorldView(WorldEntity world) => new(
         world.WorldId,
         world.Version,
@@ -100,7 +417,8 @@ public sealed class WorldReadModel(DuoVitaDbContext dbContext) : IWorldReadModel
             .OrderBy(item => item.ItemId)
             .Select(item => new InventoryItemView(item.ItemId, item.Quantity))
             .ToList(),
-        world.CreatedAtUtc);
+        world.CreatedAtUtc,
+        world.ScenarioDefinitionId);
 
     private static PurchaseView ToPurchaseView(PurchaseEntity purchase) => new(
         purchase.PurchaseId,

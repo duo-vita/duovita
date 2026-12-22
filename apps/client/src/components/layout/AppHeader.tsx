@@ -29,7 +29,7 @@ export function AppHeader() {
         <button
           type="button"
           onClick={() => navigate('/')}
-          className="rounded-(--radius-sm) text-lg font-bold tracking-tight text-(--color-ink) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-focus)"
+          className="inline-flex min-h-11 items-center rounded-(--radius-sm) px-2 text-lg font-bold tracking-tight text-(--color-ink) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-focus)"
         >
           {t('app.name')}
         </button>
@@ -42,7 +42,7 @@ export function AppHeader() {
         </span>
         <span className="hidden text-sm text-(--color-ink-muted) sm:inline">{t('app.demo')}</span>
 
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
           <LocaleSwitch value={locale} onChange={(next: Locale) => void setLocale(next)} />
           <ThemeToggle />
           {isAuthenticated && !isLoginPage ? (
@@ -53,7 +53,7 @@ export function AppHeader() {
               <button
                 type="button"
                 onClick={() => logout.mutate(undefined, { onSuccess: () => navigate('/login') })}
-                className="inline-flex h-10 items-center gap-2 rounded-(--radius-md) border border-(--color-line) bg-(--color-surface) px-3 text-sm font-medium text-(--color-ink) hover:bg-(--color-surface-muted) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-focus) disabled:opacity-60"
+                className="inline-flex min-h-11 items-center gap-2 rounded-(--radius-md) border border-(--color-line) bg-(--color-surface) px-3 text-sm font-medium text-(--color-ink) hover:bg-(--color-surface-muted) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-focus) disabled:opacity-60"
                 disabled={logout.isPending}
               >
                 <LogOut aria-hidden="true" className="size-4" />

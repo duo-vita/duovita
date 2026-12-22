@@ -1,6 +1,7 @@
 using FluentValidation;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace DuoVita.Application;
 
@@ -28,6 +29,8 @@ services.AddOptions<AiOptions>().Bind(configuration.GetSection(AiOptions.Section
             }
         });
         services.AddOptions<AuthOptions>().Bind(configuration.GetSection(AuthOptions.SectionName));
+        services.AddOptions<PairInvitationOptions>().Bind(configuration.GetSection(PairInvitationOptions.SectionName));
+        services.TryAddSingleton(TimeProvider.System);
 
         services.AddValidatorsFromAssembly(typeof(LoginRequestValidator).Assembly);
 
@@ -46,6 +49,7 @@ services.AddOptions<AiOptions>().Bind(configuration.GetSection(AiOptions.Section
         services.AddScoped<WorldService>();
         services.AddScoped<AdminService>();
         services.AddScoped<SyntheticUserService>();
+        services.AddScoped<PairInvitationService>();
 
         return services;
     }

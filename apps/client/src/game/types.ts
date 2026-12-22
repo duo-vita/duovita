@@ -10,6 +10,8 @@ export interface GameBridge {
   onReady: () => void;
   onError: () => void;
   reducedMotion: boolean;
+  mode?: 'world' | 'chapter';
+  chapterInventory?: readonly string[];
 }
 
 export interface GameApi {

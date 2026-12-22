@@ -1,0 +1,36 @@
+{
+  "$schema": "./scenario-v1.schema.json",
+  "scenarioId": "first-home",
+  "version": 1,
+  "title": { "ru": "Наш первый дом", "en": "Our First Home" },
+  "goal": { "ru": "Обустройте общий дом в своём темпе.", "en": "Make a shared home at your own pace." },
+  "narrator": {
+    "arrival": {
+      "ru": "Ключи у вас! В новой квартире пока только самое необходимое и несколько коробок. У вас 1 000 игровых монет. Что поможет каждому из вас почувствовать себя здесь дома?",
+      "en": "The keys are yours! The new apartment has only the basics and a few boxes. You have 1,000 game coins. What would make each of you feel at home?"
+    },
+    "completion": {
+      "ru": "Ваш первый дом готов — таким, каким вы вместе решили его увидеть.",
+      "en": "Your first home is ready—the way you chose to make it together."
+    }
+  },
+  "startingBalance": 1000,
+  "currency": "DV",
+  "maxWishes": 2,
+  "proposal": { "maxPending": 1, "quantity": 1, "expires": false },
+  "items": [
+    { "itemId": "bed", "price": 350, "name": { "ru": "Удобная кровать", "en": "Comfortable bed" }, "description": { "ru": "Обновляет спальное место.", "en": "Upgrades the sleeping area." }, "scenePosition": "sleeping-area", "ordering": 1 },
+    { "itemId": "sofa", "price": 300, "name": { "ru": "Диван", "en": "Sofa for shared evenings" }, "description": { "ru": "Обновляет место для отдыха вдвоём.", "en": "Upgrades the shared sitting area." }, "scenePosition": "sitting-area", "ordering": 2 },
+    { "itemId": "table-kitchen", "price": 200, "name": { "ru": "Стол и кухня", "en": "Table and kitchen set" }, "description": { "ru": "Обновляет место для еды.", "en": "Upgrades the dining area." }, "scenePosition": "dining-area", "ordering": 3 },
+    { "itemId": "game-console", "price": 400, "name": { "ru": "Игровая приставка", "en": "Game console" }, "description": { "ru": "Добавляет уголок для развлечений.", "en": "Adds an entertainment corner." }, "scenePosition": "entertainment-corner", "ordering": 4 },
+    { "itemId": "weekend-trip", "price": 450, "name": { "ru": "Поездка на выходные", "en": "Weekend trip voucher" }, "description": { "ru": "Добавляет открытку на доску воспоминаний; отдельной поездки в этой главе нет.", "en": "Pins a postcard to the memory board; this slice does not include travel gameplay." }, "scenePosition": "memory-board", "ordering": 5 }
+  ],
+  "reserve": {
+    "itemId": "reserve",
+    "price": 0,
+    "name": { "ru": "Оставить в запасе", "en": "Keep coins in reserve" },
+    "description": { "ru": "Сохранить игровой бюджет намеренно; предмет в инвентарь не добавляется.", "en": "Intentionally save the game budget; no inventory item is added." },
+    "ordering": 6
+  },
+  "reasonCodes": ["comfort", "fun-together", "practical", "i-like-it", "save-for-later"]
+}

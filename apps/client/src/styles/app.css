@@ -30,6 +30,30 @@ body {
   color: var(--color-ink);
 }
 
+.chapter-page {
+  overflow-wrap: anywhere;
+}
+
+.chapter-layout > * {
+  min-inline-size: 0;
+}
+
+@media (orientation: landscape) and (max-height: 40rem) and (min-width: 42rem) {
+  .chapter-layout {
+    grid-template-columns: minmax(0, 1.08fr) minmax(20rem, 0.92fr);
+    align-items: start;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chapter-page * {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
 @supports (padding: max(0px)) {
   body {
     padding-left: env(safe-area-inset-left);

@@ -73,15 +73,31 @@ public static class DomainErrorCodeExtensions
 }
 
 /// <summary>
-/// Synthetic authentication switch. The synthetic login endpoint mints sessions for seeded
-/// demo identities (including admin) without a password, so it is only available in Development or
-/// when the operator opts in explicitly with Auth:AllowSyntheticAuth=true.
+/// Synthetic authentication switches. Password-less participant sessions are available only in
+/// Development or when an operator explicitly enables <see cref="AllowSyntheticAuth"/>. Password-less
+/// admin sessions require the additional, independent <see cref="AllowSyntheticAdminAuth"/> switch
+/// outside Development.
 /// </summary>
 public sealed class AuthOptions
 {
     public const string SectionName = "Auth";
 
     public bool AllowSyntheticAuth { get; set; }
+
+    /// <summary>Defaults to false. Development enables it only when the operator has not configured it.</summary>
+    public bool AllowSyntheticAdminAuth { get; set; }
+}
+
+/// <summary>Fixed-window limiting for the synthetic stand's public API surface.</summary>
+public sealed class ApiRateLimitOptions
+{
+    public const string SectionName = "ApiRateLimit";
+
+    /// <summary>Requests admitted per partition and window. Must be greater than zero.</summary>
+    public int PermitLimit { get; set; } = 60;
+
+    /// <summary>Fixed-window duration in seconds. Must be greater than zero.</summary>
+    public int WindowSeconds { get; set; } = 60;
 }
 
 /// <summary>

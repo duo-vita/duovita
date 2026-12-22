@@ -25,9 +25,9 @@ export function ErrorState({ error, titleKey, onRetry }: ErrorStateProps) {
 	  <AlertDescription>{t('errors.genericDetail')}</AlertDescription>
 	  {detail ? (
 		<details className="mt-2 text-xs">
-		  <summary className="cursor-pointer rounded-(--radius-sm) text-(--color-ink-muted) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-focus)">
+			<summary className="inline-flex min-h-11 min-w-11 cursor-pointer items-center rounded-(--radius-sm) text-(--color-ink-muted) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-focus)">
 			{t('errors.technicalDetails')}
-		  </summary>
+			</summary>
 		  <div className="mt-2 grid gap-1 font-mono text-(--color-ink-muted)">
 			{traceId ? <p className="break-words">{t('errors.traceId', { traceId })}</p> : null}
 			<p className="break-words">{detail}</p>

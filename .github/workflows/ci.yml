@@ -390,6 +390,10 @@ jobs:
         with:
           persist-credentials: false
       - name: Start synthetic stack
+        # The k6 load gate hammers /api from one IP; the #46 low-volume limiter would 429 it.
+        # Override the permit limit for this synthetic stack only (the default stays 60/min).
+        env:
+          API_RATE_LIMIT_PERMIT_LIMIT: "1000000"
         run: docker compose up --build -d
       - name: Wait for API health
         run: >-

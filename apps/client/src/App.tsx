@@ -8,6 +8,9 @@ import { isUnauthorized } from './lib/problem';
 import { hasSeenSession } from './lib/sessionMarker';
 import { LoginPage } from './pages/LoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
+import { PairInvitationPage } from './pages/PairInvitationPage';
+import { FirstHomeChapterPage } from './pages/FirstHomeChapterPage';
+import { ChapterEndedPage } from './pages/ChapterEndedPage';
 import { WorldRoomPage } from './pages/WorldRoomPage';
 import { WorldsPage } from './pages/WorldsPage';
 
@@ -78,6 +81,9 @@ export function AppRouter() {
             children: [
               { index: true, element: <WorldsPage /> },
               { path: 'worlds/:worldId', element: <WorldRoomPage /> },
+              { path: 'pair-invitations/:invitationId', element: <PairInvitationPage /> },
+              { path: 'chapters/:chapterId', element: <FirstHomeChapterPage /> },
+              { path: 'chapters/:chapterId/ended', element: <ChapterEndedPage /> },
               { path: '*', element: <NotFoundPage /> }
             ]
           }

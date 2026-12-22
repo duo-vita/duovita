@@ -3,12 +3,15 @@ using DuoVita.Contracts;
 using DuoVita.Domain;
 using DuoVita.GrainInterfaces;
 using DuoVita.Grains;
+using Microsoft.Extensions.DependencyInjection;
 using Orleans;
 
 namespace DuoVita.Api.Orleans;
 
 /// <summary>Orleans implementation of the application world gateway.</summary>
-public sealed class OrleansWorldGateway(IClusterClient clusterClient) : IWorldGateway
+public sealed class OrleansWorldGateway(
+    IClusterClient clusterClient,
+    IServiceScopeFactory serviceScopeFactory) : IWorldGateway
 {
     private IWorldGrain GetGrain(string worldId) => clusterClient.GetGrain<IWorldGrain>(worldId);
 
@@ -62,6 +65,260 @@ public sealed class OrleansWorldGateway(IClusterClient clusterClient) : IWorldGa
 
         return Map(response);
     }
+
+    public async Task<ChapterMembershipSnapshot?> GetChapterMembershipAsync(
+        string chapterId,
+        string actorUserName,
+        CancellationToken cancellationToken)
+    {
+        await using var scope = serviceScopeFactory.CreateAsyncScope();
+        var readModel = scope.ServiceProvider.GetRequiredService<IWorldReadModel>();
+        return await readModel.GetChapterMembershipAsync(chapterId, actorUserName, cancellationToken);
+    }
+
+    public async Task<ChapterQueryResponse<TView>> GetChapterAsync<TView>(
+        string chapterId,
+        GetChapterQuery query,
+        CancellationToken cancellationToken)
+    {
+        if (typeof(TView) != typeof(ChapterReadView))
+        {
+            return new ChapterQueryResponse<TView>(
+                false,
+                501,
+                null,
+                $"The chapter gateway does not support {typeof(TView).Name}.",
+                default);
+        }
+
+        await using var scope = serviceScopeFactory.CreateAsyncScope();
+        var readModel = scope.ServiceProvider.GetRequiredService<IWorldReadModel>();
+        var membership = await readModel.GetChapterMembershipAsync(
+            chapterId,
+            query.ActorUserName,
+            cancellationToken);
+        if (membership is null ||
+            !string.Equals(membership.ParticipantId, query.ActorParticipantId, StringComparison.Ordinal))
+        {
+            return new ChapterQueryResponse<TView>(
+                false,
+                403,
+                DomainErrorCode.Forbidden,
+                "Only an active, consenting chapter member may access this chapter.",
+                default);
+        }
+
+        try
+        {
+            WorldAuthorization.RequireActiveChapterMember(chapterId, query.ActorUserName, membership);
+        }
+        catch (DomainException)
+        {
+            return new ChapterQueryResponse<TView>(
+                false,
+                403,
+                DomainErrorCode.Forbidden,
+                "Only an active, consenting chapter member may access this chapter.",
+                default);
+        }
+
+        var chapter = await readModel.GetChapterAsync(chapterId, query.ActorUserName, cancellationToken);
+        if (chapter is null)
+        {
+            return new ChapterQueryResponse<TView>(
+                false,
+                404,
+                DomainErrorCode.NotFound,
+                "Chapter not found.",
+                default);
+        }
+
+        return new ChapterQueryResponse<TView>(
+            true,
+            200,
+            null,
+            null,
+            (TView)(object)chapter);
+    }
+
+    public async Task<ChapterGatewayResponse> SubmitWishesAsync(
+        string chapterId,
+        Application.SubmitWishesCommand command,
+        CancellationToken cancellationToken)
+    {
+        var response = await GetGrain(chapterId).SubmitWishesAsync(
+            new GrainInterfaces.SubmitWishesCommand(
+                command.ActorUserName,
+                command.SelectionIds.ToList(),
+                command.ReserveBudget,
+                command.Reasons.ToDictionary(pair => pair.Key, pair => pair.Value.ToString(), StringComparer.Ordinal),
+                command.DraftVersion,
+                command.ExpectedVersion,
+                command.IdempotencyKey),
+            cancellationToken);
+        return MapChapter(response);
+    }
+
+    public async Task<ChapterGatewayResponse> WithdrawWishesAsync(
+        string chapterId,
+        Application.WithdrawWishesCommand command,
+        CancellationToken cancellationToken)
+    {
+        var response = await GetGrain(chapterId).WithdrawWishesAsync(
+            new GrainInterfaces.WithdrawWishesCommand(
+                command.ActorUserName,
+                command.ExpectedVersion,
+                command.IdempotencyKey),
+            cancellationToken);
+        return MapChapter(response);
+    }
+
+    public async Task<ChapterGatewayResponse> ProposeChapterPurchaseAsync(
+        string chapterId,
+        Application.ProposeChapterPurchaseCommand command,
+        CancellationToken cancellationToken)
+    {
+        var response = await GetGrain(chapterId).ProposeChapterPurchaseAsync(
+            new GrainInterfaces.ProposeChapterPurchaseCommand(
+                command.ProposalId,
+                command.ItemId,
+                1,
+                command.ActorUserName,
+                command.ExpectedVersion,
+                command.IdempotencyKey),
+            cancellationToken);
+        return MapChapter(response);
+    }
+
+    public async Task<ChapterGatewayResponse> ConfirmChapterProposalAsync(
+        string chapterId,
+        ConfirmChapterProposalCommand command,
+        CancellationToken cancellationToken)
+    {
+        var response = await GetGrain(chapterId).ConfirmChapterPurchaseAsync(
+            new ConfirmChapterPurchaseCommand(
+                command.ProposalId,
+                command.ActorUserName,
+                command.ExpectedVersion,
+                command.IdempotencyKey),
+            cancellationToken);
+        return MapChapter(response);
+    }
+
+    public async Task<ChapterGatewayResponse> DeclineChapterProposalAsync(
+        string chapterId,
+        DeclineChapterProposalCommand command,
+        CancellationToken cancellationToken)
+    {
+        var response = await GetGrain(chapterId).DeclinePurchaseAsync(
+            new DeclinePurchaseCommand(
+                command.ProposalId,
+                command.ActorUserName,
+                command.ExpectedVersion,
+                command.IdempotencyKey),
+            cancellationToken);
+        return MapChapter(response);
+    }
+
+    public async Task<ChapterGatewayResponse> WithdrawChapterProposalAsync(
+        string chapterId,
+        WithdrawChapterProposalCommand command,
+        CancellationToken cancellationToken)
+    {
+        var response = await GetGrain(chapterId).WithdrawPurchaseAsync(
+            new WithdrawPurchaseCommand(
+                command.ProposalId,
+                command.ActorUserName,
+                command.ExpectedVersion,
+                command.IdempotencyKey),
+            cancellationToken);
+        return MapChapter(response);
+    }
+
+    public async Task<ChapterGatewayResponse> SuggestChapterAlternativeAsync(
+        string chapterId,
+        SuggestChapterAlternativeCommand command,
+        CancellationToken cancellationToken)
+    {
+        var response = await GetGrain(chapterId).SuggestAlternativeAsync(
+            new SuggestAlternativeCommand(
+                command.ProposalId,
+                command.ActorUserName,
+                command.ExpectedVersion,
+                command.IdempotencyKey),
+            cancellationToken);
+        return MapChapter(response);
+    }
+
+    public async Task<ChapterGatewayResponse> RequestChapterFinishAsync(
+        string chapterId,
+        RequestChapterFinishCommand command,
+        CancellationToken cancellationToken)
+    {
+        var response = await GetGrain(chapterId).RequestFinishAsync(
+            new RequestFinishCommand(
+                command.FinishRequestId,
+                command.ActorUserName,
+                command.ExpectedVersion,
+                string.Empty,
+                command.ExpectedVersion,
+                command.IdempotencyKey),
+            cancellationToken);
+        return MapChapter(response);
+    }
+
+    public async Task<ChapterGatewayResponse> AgreeChapterFinishAsync(
+        string chapterId,
+        AgreeChapterFinishCommand command,
+        CancellationToken cancellationToken)
+    {
+        var response = await GetGrain(chapterId).AgreeFinishAsync(
+            new AgreeFinishCommand(
+                command.FinishRequestId,
+                command.ActorUserName,
+                command.ExpectedVersion,
+                string.Empty,
+                command.ExpectedVersion,
+                command.IdempotencyKey),
+            cancellationToken);
+        return MapChapter(response);
+    }
+
+    public async Task<ChapterGatewayResponse> WithdrawChapterFinishAsync(
+        string chapterId,
+        WithdrawChapterFinishCommand command,
+        CancellationToken cancellationToken)
+    {
+        var response = await GetGrain(chapterId).WithdrawFinishAsync(
+            new WithdrawFinishCommand(
+                command.FinishRequestId,
+                command.ActorUserName,
+                command.ExpectedVersion,
+                command.IdempotencyKey),
+            cancellationToken);
+        return MapChapter(response);
+    }
+
+    public async Task<ChapterGatewayResponse> ExitChapterAsync(
+        string chapterId,
+        Application.ExitChapterCommand command,
+        CancellationToken cancellationToken)
+    {
+        var response = await GetGrain(chapterId).ExitChapterAsync(
+            new GrainInterfaces.ExitChapterCommand(
+                command.ActorUserName,
+                command.ExpectedVersion,
+                command.IdempotencyKey),
+            cancellationToken);
+        return MapChapter(response);
+    }
+
+    private static ChapterGatewayResponse MapChapter(WorldGrainResponse response) => new(
+        response.Succeeded,
+        response.StatusCode,
+        ParseErrorCode(response.ErrorCode),
+        response.ErrorMessage,
+        response.Chapter?.Version);
 
     private static WorldGatewayResponse Map(WorldGrainResponse response) => new(
         response.Succeeded,

@@ -1,27 +1,13 @@
 {
-  "openapi": "3.0.3",
+  "openapi": "3.0.4",
   "info": {
     "title": "DuoVita API",
-    "version": "0.1.0",
-    "description": "Synthetic demo vertical slice: two participants share a world, propose/confirm one purchase, exactly one debit. No real user data. Live updates use the SignalR hub at /hubs/worlds (JSON protocol; join group world:{worldId}; server events purchaseProposed, purchaseConfirmed, worldUpdated with payload matching SignalRWorldEvent)."
+    "version": "0.2.0",
+    "description": "Approved synthetic-only contract for the DuoVita platform foundation and Feature 002 Our First Home chapter. The runtime serves versioned chapter state for two consenting synthetic participants; no real participant data, public onboarding, chat, payment or compatibility scoring is part of this contract."
   },
   "servers": [
     {
       "url": "/"
-    }
-  ],
-  "tags": [
-    {
-      "name": "auth"
-    },
-    {
-      "name": "worlds"
-    },
-    {
-      "name": "admin"
-    },
-    {
-      "name": "health"
     }
   ],
   "paths": {
@@ -30,30 +16,31 @@
         "tags": [
           "auth"
         ],
-        "summary": "Start a synthetic demo session (development only)",
-        "description": "Accepts one of the configured synthetic users. Sets the HttpOnly cookie duovita.auth. No passwords, no real identities.",
-        "security": [],
         "requestBody": {
-          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/LoginRequest"
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "204": {
-            "description": "Session cookie set"
+            "description": "No Content"
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
-        }
+        },
+        "security": []
       }
     },
     "/api/auth/logout": {
@@ -61,13 +48,12 @@
         "tags": [
           "auth"
         ],
-        "summary": "End the synthetic demo session",
-        "security": [],
         "responses": {
           "204": {
-            "description": "Session cookie cleared"
+            "description": "No Content"
           }
-        }
+        },
+        "security": []
       }
     },
     "/api/auth/me": {
@@ -75,10 +61,9 @@
         "tags": [
           "auth"
         ],
-        "summary": "Current synthetic session",
         "responses": {
           "200": {
-            "description": "Authenticated session",
+            "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
@@ -98,11 +83,9 @@
         "tags": [
           "worlds"
         ],
-        "summary": "Items available for a shared purchase",
-        "security": [],
         "responses": {
           "200": {
-            "description": "Catalog",
+            "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
@@ -111,7 +94,8 @@
               }
             }
           }
-        }
+        },
+        "security": []
       }
     },
     "/api/worlds": {
@@ -119,11 +103,9 @@
         "tags": [
           "worlds"
         ],
-        "summary": "Worlds visible to the current synthetic user",
-        "description": "Participants receive their worlds; users with the admin role receive every world.",
         "responses": {
           "200": {
-            "description": "Visible worlds",
+            "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
@@ -142,20 +124,13 @@
       }
     },
     "/api/worlds/{worldId}": {
-      "parameters": [
-        {
-          "$ref": "#/components/parameters/WorldId"
-        }
-      ],
       "get": {
         "tags": [
           "worlds"
         ],
-        "summary": "World state with optimistic version",
-        "description": "Only participants (or admin) may read the world; other users receive 403.",
         "responses": {
           "200": {
-            "description": "World state",
+            "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
@@ -174,22 +149,21 @@
             "$ref": "#/components/responses/NotFound"
           }
         }
-      }
-    },
-    "/api/worlds/{worldId}/purchases": {
+      },
       "parameters": [
         {
           "$ref": "#/components/parameters/WorldId"
         }
-      ],
+      ]
+    },
+    "/api/worlds/{worldId}/purchases": {
       "get": {
         "tags": [
           "worlds"
         ],
-        "summary": "Purchases of the world",
         "responses": {
           "200": {
-            "description": "Purchases ordered by creation time",
+            "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
@@ -216,26 +190,24 @@
         "tags": [
           "worlds"
         ],
-        "summary": "Propose a shared purchase",
-        "description": "Participant only. Idempotent per Idempotency-Key: a retry returns the original proposal and never creates a second one. No debit happens on proposal.",
         "parameters": [
           {
             "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
-          "required": true,
           "content": {
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/ProposePurchaseRequest"
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
           "201": {
-            "description": "Proposal created",
+            "description": "Created",
             "content": {
               "application/json": {
                 "schema": {
@@ -258,11 +230,64 @@
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
-      }
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/WorldId"
+        }
+      ]
     },
     "/api/worlds/{worldId}/purchases/{purchaseId}/confirm": {
+      "post": {
+        "tags": [
+          "worlds"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmPurchaseRequest"
+              }
+            }
+          },
+          "required": false
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          }
+        }
+      },
       "parameters": [
         {
           "$ref": "#/components/parameters/WorldId"
@@ -273,30 +298,85 @@
         {
           "$ref": "#/components/parameters/IdempotencyKey"
         }
-      ],
+      ]
+    },
+    "/api/pair-invitations": {
       "post": {
         "tags": [
-          "worlds"
+          "pair-invitations"
         ],
-        "summary": "Confirm a purchase proposed by the partner",
-        "description": "Only the other participant may confirm. Confirmation debits the shared budget exactly once, updates inventory, bumps the world version and writes an outbox event atomically. Concurrent or retried confirmations return the same confirmed purchase without a second debit.",
         "requestBody": {
-          "required": false,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ConfirmPurchaseRequest"
+                "$ref": "#/components/schemas/PairInvitationCreateRequest"
               }
             }
-          }
+          },
+          "required": true
         },
         "responses": {
-          "200": {
-            "description": "Purchase confirmed (or already confirmed)",
+          "201": {
+            "description": "Created",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PurchaseView"
+                  "$ref": "#/components/schemas/PairInvitationCreateView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          }
+        }
+      }
+    },
+    "/api/pair-invitations/{invitationId}/accept": {
+      "post": {
+        "tags": [
+          "pair-invitations"
+        ],
+        "parameters": [
+          {
+            "name": "invitationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PairInvitationAcceptRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairInvitationAcceptView"
                 }
               }
             }
@@ -315,19 +395,841 @@
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       }
+    },
+    "/api/pair-invitations/{invitationId}/decline": {
+      "post": {
+        "tags": [
+          "pair-invitations"
+        ],
+        "parameters": [
+          {
+            "name": "invitationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/pair-invitations/{invitationId}/revoke": {
+      "post": {
+        "tags": [
+          "pair-invitations"
+        ],
+        "parameters": [
+          {
+            "name": "invitationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/chapters/{chapterId}": {
+      "get": {
+        "tags": [
+          "chapters"
+        ],
+        "parameters": [
+          {
+            "name": "chapterId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChapterView"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/chapters/{chapterId}/wishes": {
+      "put": {
+        "tags": [
+          "chapters"
+        ],
+        "parameters": [
+          {
+            "name": "chapterId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitChapterWishesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChapterMutationView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "chapters"
+        ],
+        "parameters": [
+          {
+            "name": "chapterId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChapterVersionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChapterMutationView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          }
+        }
+      }
+    },
+    "/api/chapters/{chapterId}/proposals": {
+      "post": {
+        "tags": [
+          "chapters"
+        ],
+        "parameters": [
+          {
+            "name": "chapterId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposeChapterPurchaseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChapterMutationView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          }
+        }
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/IdempotencyKey"
+        }
+      ]
+    },
+    "/api/chapters/{chapterId}/proposals/{proposalId}/confirm": {
+      "post": {
+        "tags": [
+          "chapters"
+        ],
+        "parameters": [
+          {
+            "name": "chapterId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "proposalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChapterVersionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChapterMutationView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          }
+        }
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/IdempotencyKey"
+        }
+      ]
+    },
+    "/api/chapters/{chapterId}/proposals/{proposalId}/decline": {
+      "post": {
+        "tags": [
+          "chapters"
+        ],
+        "parameters": [
+          {
+            "name": "chapterId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "proposalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChapterVersionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChapterMutationView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          }
+        }
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/IdempotencyKey"
+        }
+      ]
+    },
+    "/api/chapters/{chapterId}/proposals/{proposalId}/withdraw": {
+      "post": {
+        "tags": [
+          "chapters"
+        ],
+        "parameters": [
+          {
+            "name": "chapterId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "proposalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChapterVersionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChapterMutationView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          }
+        }
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/IdempotencyKey"
+        }
+      ]
+    },
+    "/api/chapters/{chapterId}/proposals/{proposalId}/suggest-alternative": {
+      "post": {
+        "tags": [
+          "chapters"
+        ],
+        "parameters": [
+          {
+            "name": "chapterId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "proposalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChapterVersionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChapterMutationView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          }
+        }
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/IdempotencyKey"
+        }
+      ]
+    },
+    "/api/chapters/{chapterId}/finish/request": {
+      "post": {
+        "tags": [
+          "chapters"
+        ],
+        "parameters": [
+          {
+            "name": "chapterId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChapterVersionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChapterMutationView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          }
+        }
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/IdempotencyKey"
+        }
+      ]
+    },
+    "/api/chapters/{chapterId}/finish/agree": {
+      "post": {
+        "tags": [
+          "chapters"
+        ],
+        "parameters": [
+          {
+            "name": "chapterId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChapterVersionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChapterMutationView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          }
+        }
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/IdempotencyKey"
+        }
+      ]
+    },
+    "/api/chapters/{chapterId}/finish": {
+      "delete": {
+        "tags": [
+          "chapters"
+        ],
+        "parameters": [
+          {
+            "name": "chapterId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChapterVersionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChapterMutationView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          }
+        }
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/IdempotencyKey"
+        }
+      ]
+    },
+    "/api/chapters/{chapterId}/exit": {
+      "post": {
+        "tags": [
+          "chapters"
+        ],
+        "parameters": [
+          {
+            "name": "chapterId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChapterVersionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChapterMutationView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          }
+        }
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/IdempotencyKey"
+        }
+      ]
     },
     "/api/admin/worlds": {
       "get": {
         "tags": [
           "admin"
         ],
-        "summary": "All worlds with purchases (admin role only)",
         "responses": {
           "200": {
-            "description": "All worlds",
+            "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
@@ -353,11 +1255,9 @@
         "tags": [
           "health"
         ],
-        "summary": "Aggregate health (smoke)",
-        "security": [],
         "responses": {
           "200": {
-            "description": "Health snapshot; status is degraded when a dependency is unavailable",
+            "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
@@ -366,7 +1266,8 @@
               }
             }
           }
-        }
+        },
+        "security": []
       }
     },
     "/api/health/live": {
@@ -374,11 +1275,9 @@
         "tags": [
           "health"
         ],
-        "summary": "Liveness",
-        "security": [],
         "responses": {
           "200": {
-            "description": "Process is alive",
+            "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
@@ -387,7 +1286,8 @@
               }
             }
           }
-        }
+        },
+        "security": []
       }
     },
     "/api/health/ready": {
@@ -395,11 +1295,9 @@
         "tags": [
           "health"
         ],
-        "summary": "Readiness (database and Orleans)",
-        "security": [],
         "responses": {
           "200": {
-            "description": "Ready",
+            "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
@@ -409,7 +1307,7 @@
             }
           },
           "503": {
-            "description": "Not ready",
+            "description": "Service Unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -418,422 +1316,14 @@
               }
             }
           }
-        }
+        },
+        "security": []
       }
     }
   },
   "components": {
-    "securitySchemes": {
-      "cookieAuth": {
-        "type": "apiKey",
-        "in": "cookie",
-        "name": "duovita.auth",
-        "description": "HttpOnly synthetic demo session cookie issued by /api/auth/login."
-      }
-    },
-    "parameters": {
-      "WorldId": {
-        "name": "worldId",
-        "in": "path",
-        "required": true,
-        "schema": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 64
-        }
-      },
-      "PurchaseId": {
-        "name": "purchaseId",
-        "in": "path",
-        "required": true,
-        "schema": {
-          "type": "string",
-          "format": "uuid"
-        }
-      },
-      "IdempotencyKey": {
-        "name": "Idempotency-Key",
-        "in": "header",
-        "required": true,
-        "description": "Client-generated key (8-128 chars). Retries with the same key return the stored result without repeating the operation.",
-        "schema": {
-          "type": "string",
-          "minLength": 8,
-          "maxLength": 128
-        }
-      }
-    },
-    "responses": {
-      "BadRequest": {
-        "description": "Validation error",
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/ProblemDetails"
-            }
-          }
-        }
-      },
-      "Unauthorized": {
-        "description": "Missing or invalid synthetic session",
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/ProblemDetails"
-            }
-          }
-        }
-      },
-      "Forbidden": {
-        "description": "Authenticated but not allowed (for example a third participant or a non-admin calling admin APIs)",
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/ProblemDetails"
-            }
-          }
-        }
-      },
-      "NotFound": {
-        "description": "Unknown resource",
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/ProblemDetails"
-            }
-          }
-        }
-      },
-      "Conflict": {
-        "description": "State conflict (insufficient budget, wrong participant, purchase already finalized)",
-        "content": {
-          "application/json": {
-            "schema": {
-              "$ref": "#/components/schemas/ProblemDetails"
-            }
-          }
-        }
-      }
-    },
     "schemas": {
-      "ProblemDetails": {
-        "type": "object",
-        "required": [
-          "title",
-          "status"
-        ],
-        "properties": {
-          "type": {
-            "type": "string",
-            "nullable": true
-          },
-          "title": {
-            "type": "string"
-          },
-          "status": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "detail": {
-            "type": "string",
-            "nullable": true
-          },
-          "traceId": {
-            "type": "string",
-            "nullable": true
-          },
-          "errors": {
-            "type": "object",
-            "nullable": true,
-            "additionalProperties": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            }
-          }
-        }
-      },
-      "LoginRequest": {
-        "type": "object",
-        "required": [
-          "userName"
-        ],
-        "properties": {
-          "userName": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 32,
-            "description": "Synthetic user: alice, bob, mallory or admin."
-          }
-        }
-      },
-      "SessionInfo": {
-        "type": "object",
-        "required": [
-          "userName",
-          "isAuthenticated",
-          "roles"
-        ],
-        "properties": {
-          "userName": {
-            "type": "string"
-          },
-          "isAuthenticated": {
-            "type": "boolean"
-          },
-          "roles": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        }
-      },
-      "LocalizedName": {
-        "type": "object",
-        "required": [
-          "ru",
-          "en"
-        ],
-        "properties": {
-          "ru": {
-            "type": "string"
-          },
-          "en": {
-            "type": "string"
-          }
-        }
-      },
-      "CatalogItem": {
-        "type": "object",
-        "required": [
-          "itemId",
-          "cost",
-          "name"
-        ],
-        "properties": {
-          "itemId": {
-            "type": "string"
-          },
-          "cost": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 1
-          },
-          "name": {
-            "$ref": "#/components/schemas/LocalizedName"
-          }
-        }
-      },
-      "CatalogResponse": {
-        "type": "object",
-        "required": [
-          "items"
-        ],
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CatalogItem"
-            }
-          }
-        }
-      },
-      "ParticipantView": {
-        "type": "object",
-        "required": [
-          "userName",
-          "displayName"
-        ],
-        "properties": {
-          "userName": {
-            "type": "string"
-          },
-          "displayName": {
-            "$ref": "#/components/schemas/LocalizedName"
-          }
-        }
-      },
-      "InventoryItemView": {
-        "type": "object",
-        "required": [
-          "itemId",
-          "quantity"
-        ],
-        "properties": {
-          "itemId": {
-            "type": "string"
-          },
-          "quantity": {
-            "type": "integer",
-            "format": "int32",
-            "minimum": 0
-          }
-        }
-      },
-      "WorldView": {
-        "type": "object",
-        "required": [
-          "worldId",
-          "version",
-          "budget",
-          "currency",
-          "participants",
-          "inventory",
-          "createdAtUtc"
-        ],
-        "properties": {
-          "worldId": {
-            "type": "string"
-          },
-          "version": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 1
-          },
-          "budget": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 0
-          },
-          "currency": {
-            "type": "string",
-            "enum": [
-              "DV"
-            ]
-          },
-          "participants": {
-            "type": "array",
-            "minItems": 2,
-            "maxItems": 2,
-            "items": {
-              "$ref": "#/components/schemas/ParticipantView"
-            }
-          },
-          "inventory": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/InventoryItemView"
-            }
-          },
-          "createdAtUtc": {
-            "type": "string",
-            "format": "date-time"
-          }
-        }
-      },
-      "PurchaseStatus": {
-        "type": "string",
-        "enum": [
-          "proposed",
-          "confirmed",
-          "cancelled",
-          "expired"
-        ]
-      },
-      "PurchaseView": {
-        "type": "object",
-        "required": [
-          "purchaseId",
-          "worldId",
-          "itemId",
-          "quantity",
-          "unitCost",
-          "totalCost",
-          "status",
-          "proposedBy",
-          "createdAtUtc",
-          "version"
-        ],
-        "properties": {
-          "purchaseId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "worldId": {
-            "type": "string"
-          },
-          "itemId": {
-            "type": "string"
-          },
-          "quantity": {
-            "type": "integer",
-            "format": "int32",
-            "minimum": 1
-          },
-          "unitCost": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 1
-          },
-          "totalCost": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 1
-          },
-          "status": {
-            "$ref": "#/components/schemas/PurchaseStatus"
-          },
-          "proposedBy": {
-            "type": "string"
-          },
-          "confirmedBy": {
-            "type": "string",
-            "nullable": true
-          },
-          "note": {
-            "type": "string",
-            "nullable": true,
-            "maxLength": 280
-          },
-          "createdAtUtc": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "confirmedAtUtc": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
-          },
-          "version": {
-            "type": "integer",
-            "format": "int64",
-            "minimum": 1
-          }
-        }
-      },
-      "ProposePurchaseRequest": {
-        "type": "object",
-        "required": [
-          "itemId",
-          "quantity"
-        ],
-        "properties": {
-          "itemId": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 64
-          },
-          "quantity": {
-            "type": "integer",
-            "format": "int32",
-            "minimum": 1,
-            "maximum": 10
-          },
-          "note": {
-            "type": "string",
-            "nullable": true,
-            "maxLength": 280
-          }
-        }
-      },
-      "ConfirmPurchaseRequest": {
-        "type": "object",
-        "additionalProperties": false
-      },
       "AdminWorldView": {
-        "type": "object",
         "required": [
           "worldId",
           "version",
@@ -841,6 +1331,7 @@
           "participants",
           "purchases"
         ],
+        "type": "object",
         "properties": {
           "worldId": {
             "type": "string"
@@ -867,8 +1358,522 @@
           }
         }
       },
-      "HealthView": {
+      "CatalogItem": {
+        "required": [
+          "itemId",
+          "cost",
+          "name"
+        ],
         "type": "object",
+        "properties": {
+          "itemId": {
+            "type": "string"
+          },
+          "cost": {
+            "minimum": 1,
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "$ref": "#/components/schemas/LocalizedName"
+          }
+        }
+      },
+      "CatalogResponse": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogItem"
+            }
+          }
+        }
+      },
+      "ChapterActorView": {
+        "required": [
+          "userName",
+          "participantId",
+          "wish",
+          "validActions"
+        ],
+        "type": "object",
+        "properties": {
+          "userName": {
+            "type": "string"
+          },
+          "participantId": {
+            "type": "string"
+          },
+          "wish": {
+            "oneOf": [
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              },
+              {
+                "$ref": "#/components/schemas/ChapterWishView"
+              }
+            ]
+          },
+          "validActions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ChapterCatalogItemView": {
+        "required": [
+          "itemId",
+          "price",
+          "name",
+          "description",
+          "ordering"
+        ],
+        "type": "object",
+        "properties": {
+          "itemId": {
+            "type": "string"
+          },
+          "price": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "$ref": "#/components/schemas/LocalizedName"
+          },
+          "description": {
+            "$ref": "#/components/schemas/LocalizedName"
+          },
+          "scenePosition": {
+            "type": "string",
+            "nullable": true
+          },
+          "ordering": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "ChapterFinishRequestView": {
+        "required": [
+          "finishRequestId",
+          "recapVersion",
+          "recapHash",
+          "requestedByParticipantId",
+          "secondAgreedByParticipantId",
+          "status",
+          "requestedAtUtc",
+          "resolvedAtUtc"
+        ],
+        "type": "object",
+        "properties": {
+          "finishRequestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "recapVersion": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "recapHash": {
+            "type": "string"
+          },
+          "requestedByParticipantId": {
+            "type": "string"
+          },
+          "secondAgreedByParticipantId": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string"
+          },
+          "requestedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "resolvedAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
+      "ChapterKeepsakeView": {
+        "required": [
+          "keepsakeId",
+          "finalVersion",
+          "finalStateHash",
+          "balance",
+          "inventory",
+          "title",
+          "thumbnailReference",
+          "createdAtUtc"
+        ],
+        "type": "object",
+        "properties": {
+          "keepsakeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "finalVersion": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "finalStateHash": {
+            "type": "string"
+          },
+          "balance": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "inventory": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          "title": {
+            "$ref": "#/components/schemas/LocalizedName"
+          },
+          "thumbnailReference": {
+            "type": "string"
+          },
+          "createdAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ChapterMutationView": {
+        "required": [
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ChapterParticipantDetailView": {
+        "required": [
+          "userName",
+          "participantId",
+          "displayName",
+          "order"
+        ],
+        "type": "object",
+        "properties": {
+          "userName": {
+            "type": "string"
+          },
+          "participantId": {
+            "type": "string"
+          },
+          "displayName": {
+            "$ref": "#/components/schemas/LocalizedName"
+          },
+          "order": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "ChapterPartnerView": {
+        "required": [
+          "userName",
+          "participantId",
+          "wishStatus",
+          "hasSubmittedWishes"
+        ],
+        "type": "object",
+        "properties": {
+          "userName": {
+            "type": "string"
+          },
+          "participantId": {
+            "type": "string"
+          },
+          "wishStatus": {
+            "type": "string",
+            "nullable": true
+          },
+          "hasSubmittedWishes": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ChapterProposalView": {
+        "required": [
+          "proposalId",
+          "itemId",
+          "quantity",
+          "unitPrice",
+          "totalCost",
+          "proposedBy",
+          "expectedWorldVersion",
+          "status",
+          "createdAtUtc"
+        ],
+        "type": "object",
+        "properties": {
+          "proposalId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "itemId": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "unitPrice": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalCost": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "proposedBy": {
+            "type": "string"
+          },
+          "expectedWorldVersion": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "status": {
+            "type": "string"
+          },
+          "resolvedBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "resolvedAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
+      "ChapterVersionRequest": {
+        "required": [
+          "expectedVersion"
+        ],
+        "type": "object",
+        "properties": {
+          "expectedVersion": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ChapterView": {
+        "required": [
+          "chapterId",
+          "scenarioId",
+          "scenarioVersion",
+          "scenarioSnapshotHash",
+          "version",
+          "lifecycle",
+          "balance",
+          "currency",
+          "createdAtUtc",
+          "self",
+          "participants",
+          "inventory",
+          "catalog",
+          "revealedWishes",
+          "proposals"
+        ],
+        "type": "object",
+        "properties": {
+          "chapterId": {
+            "type": "string"
+          },
+          "scenarioId": {
+            "type": "string"
+          },
+          "scenarioVersion": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "scenarioSnapshotHash": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "lifecycle": {
+            "type": "string"
+          },
+          "balance": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "createdAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "completedAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "endedAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "self": {
+            "$ref": "#/components/schemas/ChapterActorView"
+          },
+          "partner": {
+            "oneOf": [
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              },
+              {
+                "$ref": "#/components/schemas/ChapterPartnerView"
+              }
+            ]
+          },
+          "participants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChapterParticipantDetailView"
+            }
+          },
+          "inventory": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InventoryItemView"
+            }
+          },
+          "catalog": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChapterCatalogItemView"
+            }
+          },
+          "revealedWishes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChapterWishView"
+            }
+          },
+          "proposals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChapterProposalView"
+            }
+          },
+          "finishRequest": {
+            "oneOf": [
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              },
+              {
+                "$ref": "#/components/schemas/ChapterFinishRequestView"
+              }
+            ]
+          },
+          "keepsake": {
+            "oneOf": [
+              {
+                "enum": [
+                  null
+                ],
+                "nullable": true
+              },
+              {
+                "$ref": "#/components/schemas/ChapterKeepsakeView"
+              }
+            ]
+          }
+        }
+      },
+      "ChapterWishView": {
+        "required": [
+          "participantId",
+          "selectionIds",
+          "reserveBudget",
+          "reasons",
+          "status",
+          "draftVersion",
+          "submittedAtUtc",
+          "revealedAtUtc"
+        ],
+        "type": "object",
+        "properties": {
+          "participantId": {
+            "type": "string"
+          },
+          "selectionIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "reserveBudget": {
+            "type": "boolean"
+          },
+          "reasons": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string"
+          },
+          "draftVersion": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "submittedAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "revealedAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
+      "ConfirmPurchaseRequest": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "HealthView": {
         "required": [
           "status",
           "stage",
@@ -876,52 +1881,416 @@
           "orleans",
           "version"
         ],
+        "type": "object",
         "properties": {
           "status": {
-            "type": "string",
             "enum": [
               "ok",
               "degraded"
-            ]
+            ],
+            "type": "string"
           },
           "stage": {
             "type": "string"
           },
           "database": {
-            "type": "string",
             "enum": [
               "ok",
               "unavailable"
-            ]
+            ],
+            "type": "string"
           },
           "orleans": {
-            "type": "string",
             "enum": [
               "ok",
               "unavailable"
-            ]
+            ],
+            "type": "string"
           },
           "version": {
             "type": "string"
           }
         }
       },
-      "SignalRWorldEvent": {
+      "InventoryItemView": {
+        "required": [
+          "itemId",
+          "quantity"
+        ],
         "type": "object",
+        "properties": {
+          "itemId": {
+            "type": "string"
+          },
+          "quantity": {
+            "minimum": 0,
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "LocalizedName": {
+        "required": [
+          "ru",
+          "en"
+        ],
+        "type": "object",
+        "properties": {
+          "ru": {
+            "type": "string"
+          },
+          "en": {
+            "type": "string"
+          }
+        }
+      },
+      "LoginRequest": {
+        "required": [
+          "userName"
+        ],
+        "type": "object",
+        "properties": {
+          "userName": {
+            "maxLength": 32,
+            "minLength": 1,
+            "type": "string"
+          }
+        }
+      },
+      "PairInvitationAcceptRequest": {
+        "required": [
+          "token",
+          "adultConfirmed",
+          "privacyAcknowledged",
+          "privacyVersion",
+          "locale"
+        ],
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string"
+          },
+          "adultConfirmed": {
+            "type": "boolean"
+          },
+          "privacyAcknowledged": {
+            "type": "boolean"
+          },
+          "privacyVersion": {
+            "type": "string"
+          },
+          "locale": {
+            "type": "string"
+          }
+        }
+      },
+      "PairInvitationAcceptView": {
+        "required": [
+          "invitationId",
+          "chapterId",
+          "status",
+          "acceptedAtUtc"
+        ],
+        "type": "object",
+        "properties": {
+          "invitationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "chapterId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "acceptedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PairInvitationCreateRequest": {
+        "required": [
+          "inviteeUserName",
+          "adultConfirmed",
+          "privacyAcknowledged",
+          "privacyVersion",
+          "locale"
+        ],
+        "type": "object",
+        "properties": {
+          "inviteeUserName": {
+            "type": "string"
+          },
+          "adultConfirmed": {
+            "type": "boolean"
+          },
+          "privacyAcknowledged": {
+            "type": "boolean"
+          },
+          "privacyVersion": {
+            "type": "string"
+          },
+          "locale": {
+            "type": "string"
+          }
+        }
+      },
+      "PairInvitationCreateView": {
+        "required": [
+          "invitationId",
+          "token",
+          "inviteeUserName",
+          "inviteeDisplayNameRu",
+          "inviteeDisplayNameEn",
+          "expiresAtUtc",
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "invitationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "token": {
+            "type": "string"
+          },
+          "inviteeUserName": {
+            "type": "string"
+          },
+          "inviteeDisplayNameRu": {
+            "type": "string"
+          },
+          "inviteeDisplayNameEn": {
+            "type": "string"
+          },
+          "expiresAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "ParticipantView": {
+        "required": [
+          "userName",
+          "displayName"
+        ],
+        "type": "object",
+        "properties": {
+          "userName": {
+            "type": "string"
+          },
+          "displayName": {
+            "$ref": "#/components/schemas/LocalizedName"
+          }
+        }
+      },
+      "ProblemDetails": {
+        "required": [
+          "title",
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "nullable": true
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "detail": {
+            "type": "string",
+            "nullable": true
+          },
+          "traceId": {
+            "type": "string",
+            "nullable": true
+          },
+          "errors": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "nullable": true
+          }
+        }
+      },
+      "ProposeChapterPurchaseRequest": {
+        "required": [
+          "itemId",
+          "quantity",
+          "expectedVersion"
+        ],
+        "type": "object",
+        "properties": {
+          "itemId": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ProposePurchaseRequest": {
+        "required": [
+          "itemId",
+          "quantity"
+        ],
+        "type": "object",
+        "properties": {
+          "itemId": {
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "quantity": {
+            "maximum": 10,
+            "minimum": 1,
+            "type": "integer",
+            "format": "int32"
+          },
+          "note": {
+            "maxLength": 280,
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "PurchaseStatus": {
+        "enum": [
+          "proposed",
+          "confirmed",
+          "cancelled",
+          "expired"
+        ],
+        "type": "string"
+      },
+      "PurchaseView": {
+        "required": [
+          "purchaseId",
+          "worldId",
+          "itemId",
+          "quantity",
+          "unitCost",
+          "totalCost",
+          "status",
+          "proposedBy",
+          "createdAtUtc",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "purchaseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "worldId": {
+            "type": "string"
+          },
+          "itemId": {
+            "type": "string"
+          },
+          "quantity": {
+            "minimum": 1,
+            "type": "integer",
+            "format": "int32"
+          },
+          "unitCost": {
+            "minimum": 1,
+            "type": "integer",
+            "format": "int64"
+          },
+          "totalCost": {
+            "minimum": 1,
+            "type": "integer",
+            "format": "int64"
+          },
+          "status": {
+            "$ref": "#/components/schemas/PurchaseStatus"
+          },
+          "proposedBy": {
+            "type": "string"
+          },
+          "confirmedBy": {
+            "type": "string",
+            "nullable": true
+          },
+          "note": {
+            "maxLength": 280,
+            "type": "string",
+            "nullable": true
+          },
+          "createdAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "confirmedAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "version": {
+            "minimum": 1,
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "SessionInfo": {
+        "required": [
+          "userName",
+          "isAuthenticated",
+          "roles"
+        ],
+        "type": "object",
+        "properties": {
+          "userName": {
+            "type": "string"
+          },
+          "isAuthenticated": {
+            "type": "boolean"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "SignalRWorldEvent": {
         "required": [
           "type",
           "worldId",
           "version",
           "occurredAtUtc"
         ],
+        "type": "object",
         "properties": {
           "type": {
-            "type": "string",
             "enum": [
               "purchaseProposed",
               "purchaseConfirmed",
-              "worldUpdated"
-            ]
+              "worldUpdated",
+              "chapterChanged"
+            ],
+            "type": "string"
           },
           "worldId": {
             "type": "string"
@@ -936,24 +2305,236 @@
             "nullable": true
           },
           "purchase": {
-            "nullable": true,
             "allOf": [
               {
                 "$ref": "#/components/schemas/PurchaseView"
               }
-            ]
+            ],
+            "nullable": true
           },
           "occurredAtUtc": {
             "type": "string",
             "format": "date-time"
           }
         }
+      },
+      "SubmitChapterWishesRequest": {
+        "required": [
+          "selectionIds",
+          "reserveBudget",
+          "expectedVersion",
+          "draftVersion"
+        ],
+        "type": "object",
+        "properties": {
+          "selectionIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "reserveBudget": {
+            "type": "boolean"
+          },
+          "reasons": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "nullable": true
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "draftVersion": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "WorldView": {
+        "required": [
+          "worldId",
+          "version",
+          "budget",
+          "currency",
+          "participants",
+          "inventory",
+          "createdAtUtc"
+        ],
+        "type": "object",
+        "properties": {
+          "worldId": {
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1,
+            "type": "integer",
+            "format": "int64"
+          },
+          "budget": {
+            "minimum": 0,
+            "type": "integer",
+            "format": "int64"
+          },
+          "currency": {
+            "enum": [
+              "DV"
+            ],
+            "type": "string"
+          },
+          "participants": {
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ParticipantView"
+            }
+          },
+          "inventory": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InventoryItemView"
+            }
+          },
+          "createdAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "scenarioId": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "Validation error",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ProblemDetails"
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "Missing or invalid synthetic session",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ProblemDetails"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "Authenticated but not allowed",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ProblemDetails"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "Unknown resource",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ProblemDetails"
+            }
+          }
+        }
+      },
+      "Conflict": {
+        "description": "State conflict",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ProblemDetails"
+            }
+          }
+        }
+      },
+      "PayloadTooLarge": {
+        "description": "Request body exceeds the endpoint limit",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ProblemDetails"
+            }
+          }
+        }
+      }
+    },
+    "parameters": {
+      "WorldId": {
+        "name": "worldId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "PurchaseId": {
+        "name": "purchaseId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "description": "Client-generated key (8-128 chars). Retries with the same key return the stored result without repeating the operation.",
+        "required": true,
+        "schema": {
+          "maxLength": 128,
+          "minLength": 8,
+          "type": "string"
+        }
+      }
+    },
+    "securitySchemes": {
+      "cookieAuth": {
+        "type": "apiKey",
+        "description": "HttpOnly synthetic demo session cookie issued by /api/auth/login.",
+        "name": "duovita.auth",
+        "in": "cookie"
       }
     }
   },
   "security": [
     {
       "cookieAuth": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "auth"
+    },
+    {
+      "name": "worlds"
+    },
+    {
+      "name": "pair-invitations"
+    },
+    {
+      "name": "chapters"
+    },
+    {
+      "name": "admin"
+    },
+    {
+      "name": "health"
     }
   ]
 }

@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import type { Direction, GameBridge } from './types';
+import { drawFirstHomeRoomUpgrade } from './FirstHomeRoomUpgrades';
 import type { TaskId } from '../stores/gameStore';
 
 interface TaskMarker {
@@ -35,6 +36,8 @@ export class ApartmentScene extends Phaser.Scene {
   private tasks: TaskMarker[] = [];
   private prompt?: Phaser.GameObjects.Text;
   private toast?: Phaser.GameObjects.Text;
+  private chapterUpgrades?: Phaser.GameObjects.Graphics;
+  private chapterInventoryKey = '';
   private touchDirection: Direction | null = null;
   private touchUntil = 0;
   private interactRequested = false;
@@ -48,11 +51,17 @@ export class ApartmentScene extends Phaser.Scene {
     this.cameras.main.setBackgroundColor('#1d1813');
     this.drawRoom();
 
-    this.pet = this.createPet(this.petX, this.petY);
-    this.tasks = this.createTasks();
+    const chapterMode = this.bridge.current.mode === 'chapter';
+    if (!chapterMode) {
+      this.pet = this.createPet(this.petX, this.petY);
+      this.tasks = this.createTasks();
+    } else {
+      this.chapterUpgrades = this.add.graphics().setDepth(7);
+      this.syncChapterUpgrades();
+    }
 
-    this.cursors = this.input.keyboard?.createCursorKeys();
-    const keyboard = this.input.keyboard;
+    this.cursors = chapterMode ? undefined : this.input.keyboard?.createCursorKeys();
+    const keyboard = chapterMode ? undefined : this.input.keyboard;
     if (keyboard) {
       this.wasd = {
         up: keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.W, false),
@@ -90,7 +99,7 @@ export class ApartmentScene extends Phaser.Scene {
       .setDepth(20)
       .setVisible(false);
 
-    if (!this.bridge.current.reducedMotion) {
+    if (!chapterMode && !this.bridge.current.reducedMotion) {
       this.tweens.add({
         targets: this.pet,
         y: this.petY - 4,
@@ -116,6 +125,10 @@ export class ApartmentScene extends Phaser.Scene {
   }
 
   override update(_time: number, delta: number): void {
+    if (this.bridge.current.mode === 'chapter') {
+      this.syncChapterUpgrades();
+      return;
+    }
     if (!this.pet) return;
     const seconds = Math.min(delta, 64) / 1000;
 
@@ -213,10 +226,17 @@ export class ApartmentScene extends Phaser.Scene {
     g.fillStyle(0xf4e6c8, 0.9).fillCircle(108, 68, 13);
     g.fillStyle(0xf4e6c8, 0.35).fillCircle(184, 106, 2).fillCircle(160, 60, 1.5);
 
-    // Sofa.
-    g.fillStyle(0x7a4b3a, 1).fillRoundedRect(258, 152, 176, 58, 14);
-    g.fillStyle(0x8d5a46, 1).fillRoundedRect(270, 142, 64, 30, 10).fillRoundedRect(356, 142, 64, 30, 10);
-    g.fillStyle(0x5e392c, 1).fillRect(262, 200, 168, 8);
+    const chapterMode = this.bridge.current.mode === 'chapter';
+    if (!chapterMode) {
+      // Foundation world furniture is intentionally independent from chapter inventory.
+      g.fillStyle(0x7a4b3a, 1).fillRoundedRect(258, 152, 176, 58, 14);
+      g.fillStyle(0x8d5a46, 1).fillRoundedRect(270, 142, 64, 30, 10).fillRoundedRect(356, 142, 64, 30, 10);
+      g.fillStyle(0x5e392c, 1).fillRect(262, 200, 168, 8);
+    } else {
+      // Move-in boxes are part of the minimal chapter room, not purchased inventory.
+      g.fillStyle(0xb58a5d, 1).fillRoundedRect(34, 204, 48, 42, 4).fillRoundedRect(584, 218, 34, 34, 4);
+      g.lineStyle(2, 0x765235, 1).lineBetween(58, 204, 58, 246).lineBetween(601, 218, 601, 252);
+    }
 
     // Shelf and books.
     g.fillStyle(0x5e4634, 1).fillRect(488, 52, 92, 8);
@@ -228,6 +248,18 @@ export class ApartmentScene extends Phaser.Scene {
     g.lineStyle(2, 0x8a6a52, 0.45).strokeEllipse(320, 290, 300, 84);
 
     this.prompt?.setDepth(20);
+  }
+
+  private syncChapterUpgrades(): void {
+    if (!this.chapterUpgrades) return;
+    const inventory = this.bridge.current.chapterInventory ?? [];
+    const inventoryKey = inventory.join('|');
+    if (inventoryKey === this.chapterInventoryKey) return;
+    this.chapterInventoryKey = inventoryKey;
+    this.chapterUpgrades.clear();
+    for (const itemId of inventory) {
+      drawFirstHomeRoomUpgrade(itemId, this.chapterUpgrades);
+    }
   }
 
   private createPet(x: number, y: number): Phaser.GameObjects.Container {

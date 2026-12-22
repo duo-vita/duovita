@@ -1,4 +1,5 @@
 import { ContractState, catalogResponse, createSession, problem } from './contractFakes';
+import { ChapterContractState, FIRST_HOME_CHAPTER_ID } from './chapterContract';
 
 /**
  * Contract-faithful synthetic API used by Vitest (fetch stub) and Playwright (route mock).
@@ -33,10 +34,13 @@ function extractWorldId(path: string): string | null {
 
 export class MockApi {
   readonly state = new ContractState();
+  readonly chapter = new ChapterContractState();
   readonly calls: MockRequest[] = [];
 
   /** Test switches. */
   failLogin = false;
+  /** Applies the chapter mutation, then returns a simulated unknown network result once. */
+  unknownNextChapterResult = false;
   /** Vitest has no cookie jar; Playwright contexts do and should rely on real cookies. */
   cookieFallbackEnabled = true;
 
@@ -117,11 +121,75 @@ export class MockApi {
 
 	// World routes: participants only (mallory is an outsider -> 403).
 	if (path === '/api/worlds') {
-	  if (!this.state.isParticipant(this.state.world.worldId, user)) {
+		if (!this.state.isParticipant(this.state.world.worldId, user)) {
 		return this.forbidden('Outsider: world access denied.');
-	  }
-	  if (method !== 'GET') return json(404, problem('Not Found', 'Worlds endpoint is read-only.', 404));
-	  return json(200, [this.state.world]);
+		}
+		if (method !== 'GET') return json(404, problem('Not Found', 'Worlds endpoint is read-only.', 404));
+		return json(200, [this.state.world, this.chapter.worldView()]);
+	}
+
+	const invitationAccept = path.match(/^\/api\/pair-invitations\/([^/]+)\/accept$/);
+	if (method === 'POST' && invitationAccept) {
+		const body = (request.body ?? {}) as { token?: string; adultConfirmed?: boolean; privacyAcknowledged?: boolean; privacyVersion?: string; locale?: string };
+		if (!body.token || !body.adultConfirmed || !body.privacyAcknowledged || body.privacyVersion !== 'privacy-v1') {
+		return json(400, problem('Bad Request', 'The synthetic invitation consent is incomplete.', 400));
+		}
+		return json(200, {
+		invitationId: decodeURIComponent(invitationAccept[1] ?? ''),
+		chapterId: FIRST_HOME_CHAPTER_ID,
+		status: 'accepted',
+		acceptedAtUtc: '2026-01-01T09:00:00Z'
+		});
+	}
+
+	if (path.startsWith('/api/chapters/')) {
+		const chapterMatch = path.match(/^\/api\/chapters\/([^/]+)(?:\/(.*))?$/);
+		const chapterId = decodeURIComponent(chapterMatch?.[1] ?? '');
+		const operation = chapterMatch?.[2] ?? '';
+		if (chapterId !== FIRST_HOME_CHAPTER_ID) return json(404, problem('Not Found', 'Chapter not found.', 404));
+		if (!this.chapter.isParticipant(chapterId, user)) return this.forbidden('Chapter participant only.');
+		if (method === 'GET' && operation.length === 0) {
+		const view = this.chapter.view(user);
+		return view ? json(200, view) : this.forbidden('The chapter is no longer available.');
+		}
+
+		const body = (request.body ?? {}) as Record<string, unknown>;
+		const command = {
+		actor: user,
+		expectedVersion: Number(body.expectedVersion ?? 0),
+		idempotencyKey: request.headers['idempotency-key'] ?? ''
+		};
+		let reply;
+		if (method === 'PUT' && operation === 'wishes') {
+		reply = this.chapter.submitWishes({
+			...command,
+			selectionIds: Array.isArray(body.selectionIds) ? body.selectionIds.map(String) : [],
+			reserveBudget: body.reserveBudget === true,
+			reasons: body.reasons && typeof body.reasons === 'object' ? body.reasons as Record<string, string> : {},
+			draftVersion: Number(body.draftVersion ?? 0)
+		});
+		} else if (method === 'DELETE' && operation === 'wishes') reply = this.chapter.withdrawWishes(command);
+		else if (method === 'POST' && operation === 'proposals') {
+		reply = this.chapter.propose({ ...command, itemId: String(body.itemId ?? ''), quantity: Number(body.quantity ?? 0) });
+		} else {
+		const proposalDecision = operation.match(/^proposals\/([^/]+)\/(confirm|decline|withdraw|suggest-alternative)$/);
+		if (method === 'POST' && proposalDecision) {
+			reply = this.chapter.decision({
+			...command,
+			proposalId: decodeURIComponent(proposalDecision[1] ?? ''),
+			kind: proposalDecision[2] as 'confirm' | 'decline' | 'withdraw' | 'suggest-alternative'
+			});
+		} else if (method === 'POST' && operation === 'finish/request') reply = this.chapter.requestFinish(command);
+		else if (method === 'POST' && operation === 'finish/agree') reply = this.chapter.agreeFinish(command);
+		else if (method === 'DELETE' && operation === 'finish') reply = this.chapter.withdrawFinish(command);
+		else if (method === 'POST' && operation === 'exit') reply = this.chapter.exit(command);
+		else return json(404, problem('Not Found', `No mock for ${method} ${path}.`, 404));
+		}
+		if (this.unknownNextChapterResult) {
+		this.unknownNextChapterResult = false;
+		return json(503, problem('Service Unavailable', 'The result is unknown; refetch the authoritative chapter state.', 503));
+		}
+		return json(reply.status, reply.body);
 	}
 
 	const worldId = extractWorldId(path);

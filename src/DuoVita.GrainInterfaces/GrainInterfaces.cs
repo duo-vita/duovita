@@ -37,6 +37,42 @@ public interface IWorldGrain : IGrainWithStringKey
     Task<WorldGrainResponse> ConfirmAsync(ConfirmPurchaseCommand command, CancellationToken cancellationToken);
 
     Task<WorldGrainResponse> ExpireAsync(ExpirePurchaseCommand command, CancellationToken cancellationToken);
+
+    Task<WorldGrainResponse> GetChapterStateAsync(string actorUserName, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Chapter operations are not implemented by this grain version.");
+
+    Task<WorldGrainResponse> SubmitWishesAsync(SubmitWishesCommand command, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Chapter operations are not implemented by this grain version.");
+
+    Task<WorldGrainResponse> WithdrawWishesAsync(WithdrawWishesCommand command, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Chapter operations are not implemented by this grain version.");
+
+    Task<WorldGrainResponse> ProposeChapterPurchaseAsync(ProposeChapterPurchaseCommand command, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Chapter operations are not implemented by this grain version.");
+
+    Task<WorldGrainResponse> ConfirmChapterPurchaseAsync(ConfirmChapterPurchaseCommand command, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Chapter operations are not implemented by this grain version.");
+
+    Task<WorldGrainResponse> DeclinePurchaseAsync(DeclinePurchaseCommand command, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Chapter operations are not implemented by this grain version.");
+
+    Task<WorldGrainResponse> WithdrawPurchaseAsync(WithdrawPurchaseCommand command, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Chapter operations are not implemented by this grain version.");
+
+    Task<WorldGrainResponse> SuggestAlternativeAsync(SuggestAlternativeCommand command, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Chapter operations are not implemented by this grain version.");
+
+    Task<WorldGrainResponse> RequestFinishAsync(RequestFinishCommand command, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Chapter operations are not implemented by this grain version.");
+
+    Task<WorldGrainResponse> AgreeFinishAsync(AgreeFinishCommand command, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Chapter operations are not implemented by this grain version.");
+
+    Task<WorldGrainResponse> WithdrawFinishAsync(WithdrawFinishCommand command, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Chapter operations are not implemented by this grain version.");
+
+    Task<WorldGrainResponse> ExitChapterAsync(ExitChapterCommand command, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Chapter operations are not implemented by this grain version.");
 }
 
 /// <summary>Bridges the worker process to the API process's in-process event bus and SignalR hub.</summary>

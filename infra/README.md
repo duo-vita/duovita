@@ -215,14 +215,18 @@ its own generated drill env so the k6 authenticated scenario (POST `/api/auth/lo
 access is refused (401) even with the opt-in enabled. The production default (`false` → login
 403) is covered by the backend tests, not by the drill.
 
-**Amendment for the TEST stand (owner decision 2026-12-21, Issue #44).** The rule above is amended
-for the dedicated test domain `test.duovita.ru` only: there the synthetic login is enabled openly,
-because the platform-foundation slice has no other login path and the stand has no real users (see
-"Shared-host test stand"). Anyone on the Internet can therefore obtain an admin-capable session on the
-stand: it holds synthetic data only and nothing may be stored there that is not public. `scripts/ops/deploy-test.sh` refuses `AUTH_ALLOW_SYNTHETIC_AUTH=true`
-unless the operator passes `SYNTHETIC_AUTH_APPROVED=yes` and the env file names the decision in
-`SYNTHETIC_AUTH_APPROVAL_REF`. The production candidate (`compose.prod.yaml`, `deploy.sh`, its
-guards and `infra/env.prod.example`) is unchanged: "never on a public host" still applies to it.
+**Amendment for the TEST stand (owner decisions 2026-12-21 / 2026-12-22, Issues #44 / #46).** The
+participant synthetic login may be enabled for the dedicated test domain because the stand has no
+other participant login path and holds synthetic data only. `scripts/ops/deploy-test.sh` refuses
+`AUTH_ALLOW_SYNTHETIC_AUTH=true` unless the operator passes `SYNTHETIC_AUTH_APPROVED=yes` and the env
+file names the decision in `SYNTHETIC_AUTH_APPROVAL_REF`. The seeded `admin` login is a separate
+operator capability and remains disabled on this public stand: `Auth__AllowSyntheticAdminAuth=false`
+is forwarded explicitly, and the deploy script refuses `AUTH_ALLOW_SYNTHETIC_ADMIN_AUTH=true`.
+Anonymous and participant `/api/*` requests use a low-volume, no-queue fixed window configured by
+`API_RATE_LIMIT_PERMIT_LIMIT` and `API_RATE_LIMIT_WINDOW_SECONDS`; 429 responses include RFC 7807
+Problem Details and `Retry-After`. No private values are committed. The production candidate
+(`compose.prod.yaml`, `deploy.sh`, its guards and `infra/env.prod.example`) is unchanged: synthetic
+admin authentication remains off.
 
 ### Image build notes
 
@@ -443,7 +447,7 @@ exported (verified by image ID, see below).
 | `infra/test/env.test.example` | Env template: `/opt/<project>/deploy/.env`, `chmod 600`, owned by the deploy user, never in Git (the script refuses a tracked env file). |
 | `infra/test/Caddyfile.web` | Caddy config of the `web` container (mounted read-only): the landing site at `/` and the web client at `/app/` (SPA fallback). Static only: nothing is proxied and `/openapi` stays internal. Its `/app` block is identical to `infra/Caddyfile` (pinned by `scripts/tests`). |
 | `infra/test/duovita-test.caddy` | Site file of the host-level Caddy: `/health`, `/api/*` and `/hubs/*` go to the api loopback port, everything else to the web loopback port; TLS is issued by the host Caddy. Read its three variables from the Caddy service environment (`/etc/caddy/env`). |
-| `scripts/ops/deploy-test.sh` | Guarded deploy of this Compose project only: refuses without `APPROVAL=yes`; refuses unknown arguments, a dirty checkout of `infra/test`/`scripts/ops`, a `.git` Git cannot read, env files tracked by Git and any env-file key that is not a stand variable; validates the project name, the domain, the ports and that every image reference names its own role's repository; reduces `AUTH_ALLOW_SYNTHETIC_AUTH` to exactly `true`/`false`; optionally verifies the CI tarballs against `SHA256SUMS`, loads and retags them; requires the lock's `sourceRevision` to equal the checkout's `HEAD` when run inside Git; verifies the local image IDs against `images.lock.json` (`scripts/ops/images_lock_check.py`) before anything starts; `compose up --wait`, health gates on the loopback ports and through the public URL with strict TLS; no secrets in its output. It never edits Caddy, PostgreSQL, `pg_hba.conf`, `listen_addresses` or the firewall: those are the operator steps below. `WEB_CADDYFILE` may name any file path: the deploy operator already has shell access on the host and owns the 600 env file, so that is inside the operator's trust domain, not a boundary the script can enforce. Its behaviour is pinned by `scripts/tests/test_deploy_test_script.py`, which drives it against fake `docker`/`curl` tools. |
+| `scripts/ops/deploy-test.sh` | Guarded deploy of this Compose project only: refuses without `APPROVAL=yes`; refuses unknown arguments, a dirty checkout of `infra/test`/`scripts/ops`, a `.git` Git cannot read, env files tracked by Git and any env-file key that is not a stand variable; validates the project/domain/ports/image roles, canonical synthetic-participant posture, disabled synthetic-admin posture and positive rate-limit values; optionally verifies CI tarballs against `SHA256SUMS`, loads and retags them; requires the lock's full `sourceRevision` to equal `HEAD` in a checkout and verifies every local image ID against `images.lock.json` before anything starts. Deploy mode runs `compose up --wait`. `--check` is also read-only and requires the exact same revision/image/config checks, then proves loopback/public health, strict TLS, public admin login 403, rate-limit 429 plus `Retry-After`, and successful recovery. No secrets are printed. It never edits Caddy, PostgreSQL, `pg_hba.conf`, `listen_addresses` or the firewall. Its behaviour is pinned by `scripts/tests/test_deploy_test_script.py`, which drives it against fake `docker`/`curl` tools. |
 
 The web image (`apps/landing/Dockerfile`) additionally builds the web client with
 `VITE_BASE_PATH=/app/` and ships it as `/srv-app` next to the landing (`/srv`); `/api` and `/hubs`
@@ -476,7 +480,9 @@ Host prerequisites: Docker Engine with the Compose v2 plugin, `git`, `curl`, `py
    directory), copy `infra/test/env.test.example` to `/opt/duovita-test/deploy/.env` (`chmod 600`,
    owner = the deploy user; `.env` files are git-ignored) and fill every value: two free loopback ports
    (`APP_PORT`, `API_PORT`), the database values, the domain and the image references from step 4;
-   `SYNTHETIC_AUTH_APPROVAL_REF` when the synthetic login is enabled. Keep `DUOVITA_PROJECT=duovita-test`
+   `SYNTHETIC_AUTH_APPROVAL_REF` when participant synthetic login is enabled. Keep
+   `AUTH_ALLOW_SYNTHETIC_ADMIN_AUTH=false` and positive `API_RATE_LIMIT_PERMIT_LIMIT` /
+   `API_RATE_LIMIT_WINDOW_SECONDS` values from the reviewed test-stand template. Keep `DUOVITA_PROJECT=duovita-test`
    (the script accepts only `duovita-test` or `duovita-test-<suffix>`: the name scopes every container,
    network, volume and `--remove-orphans`), `DUOVITA_DOMAIN` a lowercase host name, and only the keys of
    the template — any other key (operator variables, `PATH`, `LOCK_CHECK`, ...) is refused. Keep
@@ -511,26 +517,38 @@ Host prerequisites: Docker Engine with the Compose v2 plugin, `git`, `curl`, `py
      bash scripts/ops/deploy-test.sh
    ENV_FILE=/opt/duovita-test/deploy/.env bash scripts/ops/deploy-test.sh --check   # loopback + https://test.duovita.ru (strict TLS)
    ```
-   The script ends with `TEST STAND PASS` only when `/api/health/ready`, `/`, `/app/` and an
-   `/app/` deep link answer on the loopback ports and through the host Caddy, and `/openapi` is not
-   exposed through the web front. The loopback API check sends `Host: $DUOVITA_DOMAIN` explicitly: the
-   API accepts only that host (`AllowedHosts`) and answers an IP `Host` header with 400, while the
+   The script ends with `TEST STAND PASS` only when the lock proves the exact revision/image IDs;
+   `/api/health/ready`, `/`, `/app/` and an `/app/` deep link answer on loopback and (when enabled)
+   through the host Caddy with strict TLS; `/openapi` is not public; public admin login returns 403;
+   the configured low-volume limit returns 429 with `Retry-After`; and the same client recovers with
+   200 after that window. The loopback API check sends `Host: $DUOVITA_DOMAIN` explicitly: the API
+   accepts only that host (`AllowedHosts`) and answers an IP `Host` header with 400, while the
    container health check (HTTP/1.0 without a `Host` header) stays allowed.
-7. **Synthetic login (owner decision, this stand only).** `AUTH_ALLOW_SYNTHETIC_AUTH=true` in the
-   env file together with `SYNTHETIC_AUTH_APPROVAL_REF=<who decided, when, where>`; the operator
-   passes `SYNTHETIC_AUTH_APPROVED=yes` in the shell environment. Without both the script refuses
-   and the API keeps the production default (`false`, login 403).
+7. **Synthetic login (owner decision, this stand only).** `AUTH_ALLOW_SYNTHETIC_AUTH=true` enables
+   participant fixtures in the env file together with
+   `SYNTHETIC_AUTH_APPROVAL_REF=<who decided, when, where>`; the operator passes
+   `SYNTHETIC_AUTH_APPROVED=yes` in the shell environment. The independent
+   `AUTH_ALLOW_SYNTHETIC_ADMIN_AUTH` must stay `false`; the public script refuses any other value.
 8. **Verify from the Internet** and record the evidence below: the three URLs with a publicly
    trusted certificate, `docker compose ... ps` (healthy), the images proven against the lock
    (`images_lock_check.py`: by image ID, or on a classic-store host through the verified export
    archive), and every pre-existing site of the host still answering as before.
    Items that cannot be checked are reported as NOT VERIFIED, never as passed.
 
-**Updates and teardown.** A new accepted revision: repeat steps 3–6 with its artifact and tags
-(`LOAD_IMAGES=yes`); the `api-keys` volume survives, so sessions stay valid. Teardown of this
-project only: `docker compose --env-file deploy/.env -f infra/test/compose.test.yaml down` (never
-`-v` while the stand is kept), remove the site file, validate and reload Caddy; dropping the
-database and role is a separate, approved step.
+**Updates and rollback.** A new accepted revision repeats steps 3–6 with its CI artifact and tags
+(`LOAD_IMAGES=yes`), then runs `deploy-test.sh --check`; the `api-keys` volume survives, so sessions
+stay valid. Before an update, record the accepted revision, `images.lock.json`, image IDs and a
+logical database backup when schema compatibility requires it. Rollback is a separately approved
+operator action: return to the previously accepted checkout, use that revision's matching artifact
+and env references, run `deploy-test.sh` with `LOAD_IMAGES=yes`, and rerun `--check` (including
+strict TLS, admin 403 and 429 recovery). An image-only rollback is allowed only when the previous
+images are compatible with the current schema; for destructive or incompatible migrations restore
+the matching database backup first. Record the previous/current revisions, digests, checks and
+rollback result (or **NOT VERIFIED**) rather than claiming evidence from source alone.
+
+**Teardown.** This project only: `docker compose --env-file deploy/.env -f infra/test/compose.test.yaml
+down` (never `-v` while the stand is kept), remove the site file, validate and reload Caddy; dropping
+the database and role is a separate, approved step.
 
 **Deviations from the host guide, deliberate.** The guide models one published port per project; the
 stand publishes two (`APP_PORT` static web, `API_PORT` API) because the host Caddy routes `/health`,

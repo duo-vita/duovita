@@ -17,14 +17,13 @@ public sealed class WorldsHub(IWorldReadModel readModel) : Hub
         var session = SessionContextFactory.Create(Context.User);
         if (session.IsAuthenticated && !session.IsAdmin)
         {
-            var worlds = await readModel.ListWorldsAsync(
+            var worldIds = await readModel.ListLiveWorldIdsAsync(
                 session.UserName!,
-                isAdmin: false,
                 Context.ConnectionAborted);
 
-            foreach (var world in worlds)
+            foreach (var worldId in worldIds)
             {
-                await Groups.AddToGroupAsync(Context.ConnectionId, GroupName(world.WorldId));
+                await Groups.AddToGroupAsync(Context.ConnectionId, GroupName(worldId));
             }
         }
 
@@ -36,10 +35,21 @@ public sealed class WorldsHub(IWorldReadModel readModel) : Hub
         var session = SessionContextFactory.Create(Context.User);
         var userName = session.RequireUserName();
 
-        var worlds = await readModel.ListWorldsAsync(userName, session.IsAdmin, Context.ConnectionAborted);
-        if (!session.IsAdmin && worlds.All(world => !string.Equals(world.WorldId, worldId, StringComparison.Ordinal)))
+        if (session.IsAdmin)
         {
-            throw new HubException("Only a participant or an admin may join this world.");
+            if (!await readModel.IsLegacyWorldAsync(worldId, Context.ConnectionAborted))
+            {
+                throw new HubException("Admin live-world monitoring is limited to legacy foundation worlds.");
+            }
+
+            await Groups.AddToGroupAsync(Context.ConnectionId, GroupName(worldId));
+            return;
+        }
+
+        var worldIds = await readModel.ListLiveWorldIdsAsync(userName, Context.ConnectionAborted);
+        if (!worldIds.Any(candidate => string.Equals(candidate, worldId, StringComparison.Ordinal)))
+        {
+            throw new HubException("Only an active participant with current chapter consent may join this world.");
         }
 
         await Groups.AddToGroupAsync(Context.ConnectionId, GroupName(worldId));
