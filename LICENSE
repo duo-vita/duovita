@@ -1,0 +1,85 @@
+DUOVITA — PROPRIETARY SOFTWARE
+ALL RIGHTS RESERVED
+
+Copyright (c) 2026 the respective copyright holders of the original DuoVita
+project materials. All rights reserved.
+
+1. Scope and reservation of rights
+
+This notice applies to the original source code, object code, documentation,
+designs, assets, and other copyright-protected materials of the DuoVita project
+(the "Materials"), to the extent of the applicable rightsholders' rights.
+The repository is publicly visible for inspection and project development.
+It is not open-source software. Public availability is not a grant of a
+general-purpose license.
+
+All rights not expressly granted by the applicable rightsholder in a separate
+written authorization, or otherwise available under Section 3, are reserved.
+No license is granted by this notice, whether express, implied, by estoppel,
+or otherwise.
+
+2. No authorization for third-party use
+
+Except as provided in Section 3 or separately authorized in writing by the
+applicable rightsholder, no permission is granted to:
+
+(a) copy, download for reuse, reproduce, modify, adapt, translate, combine,
+    incorporate, or create derivative works from the Materials or any
+    protected portion of them;
+(b) build, execute, install, deploy, host, operate, or otherwise use the
+    Materials in or for any third-party product, service, application,
+    platform, internal tool, prototype, or research project, whether
+    commercial or non-commercial;
+(c) publish, distribute, sublicense, sell, rent, transfer, make available,
+    or otherwise exploit the Materials or their derivatives, including
+    through hosted services or as part of other software;
+(d) use the protected Materials for training, fine-tuning, evaluation,
+    retrieval datasets, or other development of third-party AI systems,
+    insofar as such use requires the rightsholder's authorization;
+(e) remove, conceal, or misrepresent applicable copyright, attribution,
+    proprietary, or other legal notices.
+
+These restrictions apply regardless of whether the Materials are used in
+whole or in part, directly or indirectly, for profit or without charge,
+to the extent permitted by applicable law. No patent or trademark license
+is granted by this notice.
+
+3. Existing rights and mandatory exceptions
+
+Nothing in this notice restricts permissions granted under applicable
+GitHub terms for public repositories (including viewing and forking through
+the Service), GitHub's own applicable contractual rights, rights under a
+separate valid license, or uses permitted by applicable law without the
+rightsholder's authorization. Such permissions do not constitute a broader
+license to reuse DuoVita proprietary code outside their respective scope.
+
+Third-party software, templates, dependencies, assets, and other materials
+remain subject to their own applicable license terms and notices. This
+notice neither claims ownership of them nor changes, withdraws, or limits
+rights granted under those terms.
+
+Project maintainers, authorized contributors, contractors, and service
+providers may act within the scope of their separate authorization for
+DuoVita project purposes. Such authorization does not by itself grant rights
+to reuse the Materials for unrelated projects.
+
+4. Separate permission
+
+Requests for rights beyond those described above must be directed to the
+applicable rightsholder through the DuoVita repository maintainers:
+https://github.com/duo-vita/duovita
+
+Silence or lack of a response does not constitute permission. Repository
+access, a fork, issue, pull request, or accepted contribution does not by
+itself confer a license for unrelated reuse.
+
+5. Disclaimer
+
+To the maximum extent permitted by applicable law, the Materials are made
+available "AS IS", without warranties of any kind. The applicable
+rightsholders disclaim liability to the extent permitted by applicable law.
+Nothing in this notice excludes liability or rights that cannot lawfully
+be excluded.
+
+This notice does not restrict independent development that does not
+infringe protected rights.
