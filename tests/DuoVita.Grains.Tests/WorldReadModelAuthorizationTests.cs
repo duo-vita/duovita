@@ -49,6 +49,9 @@ public sealed class WorldReadModelAuthorizationTests : IAsyncLifetime
 				Assert.Null(await readModel.GetChapterAsync(ChapterId, "alice", CancellationToken.None));
 				Assert.DoesNotContain(ChapterId, await readModel.ListLiveWorldIdsAsync("alice", CancellationToken.None));
 
+				// Authorization parity: stale consent must hide the chapter from the worlds list too.
+				Assert.DoesNotContain(ChapterId, (await readModel.ListWorldsAsync("alice", false, CancellationToken.None)).Select(world => world.WorldId));
+
 				alice = await dbContext.WorldParticipants.SingleAsync(participant =>
 				participant.WorldId == ChapterId && participant.UserName == "alice");
 				alice.ActiveConsentVersion = PairInvitationService.ActiveConsentVersion;
@@ -61,6 +64,9 @@ public sealed class WorldReadModelAuthorizationTests : IAsyncLifetime
 				Assert.False(stalePrivacy.IsActive);
 				Assert.Null(await readModel.GetChapterAsync(ChapterId, "alice", CancellationToken.None));
 				Assert.DoesNotContain(ChapterId, await readModel.ListLiveWorldIdsAsync("alice", CancellationToken.None));
+
+				// Authorization parity: stale privacy policy must hide the chapter from the worlds list too.
+				Assert.DoesNotContain(ChapterId, (await readModel.ListWorldsAsync("alice", false, CancellationToken.None)).Select(world => world.WorldId));
 		}
 
 		private async Task MigrateAsync()

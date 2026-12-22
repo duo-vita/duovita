@@ -32,12 +32,22 @@ public sealed class WorldReadModel(DuoVitaDbContext dbContext) : IWorldReadModel
         }
         else
         {
-            query = query.Where(world => world.Participants.Any(participant =>
+            // One authorization surface: chapter worlds require the same fully-consented active
+            // membership as the chapter read (GetChapterAsync/ListLiveWorldIdsAsync); stale consent
+            // or privacy policy must not expose chapter state through the worlds list.
+            query = query.Where(world => world.Lifecycle != "ended" && world.Participants.Any(participant =>
                 participant.UserName == userName &&
-                (participant.MembershipStatus == null || participant.MembershipStatus == "active") &&
-                (world.ScenarioDefinitionId == null
-                    ? world.Lifecycle != "ended" || participant.MembershipStatus == null
-                    : participant.MembershipStatus == "active" && world.Lifecycle != "ended")));
+                ((world.ScenarioDefinitionId == null &&
+                  (participant.MembershipStatus == null || participant.MembershipStatus == "active")) ||
+                 (world.ScenarioDefinitionId != null &&
+                  participant.MembershipStatus == "active" &&
+                  participant.ActiveConsentVersion == PairInvitationService.ActiveConsentVersion &&
+                  participant.PrivacyVersion == PairInvitationService.CurrentPrivacyVersion &&
+                  participant.AdultConfirmed == true &&
+                  participant.PrivacyAcknowledged == true &&
+                  participant.ParticipantId != null &&
+                  participant.JoinedAtUtc != null &&
+                  participant.ExitedAtUtc == null))));
         }
 
         var worlds = await query.OrderBy(world => world.WorldId).ToListAsync(cancellationToken);
