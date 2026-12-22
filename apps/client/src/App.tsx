@@ -65,22 +65,27 @@ function AppShell() {
 }
 
 export function AppRouter() {
-  const router = createBrowserRouter([
-    {
-      element: <AppShell />,
-      children: [
-        { path: '/login', element: <LoginPage /> },
-        {
-          element: <RequireSession />,
-          children: [
-            { index: true, element: <WorldsPage /> },
-            { path: 'worlds/:worldId', element: <WorldRoomPage /> },
-            { path: '*', element: <NotFoundPage /> }
-          ]
-        }
-      ]
-    }
-  ]);
+  // Routes below are declared without the deployment base; `basename` applies it (`/` by default,
+  // e.g. `/app/` when built with VITE_BASE_PATH) to every route, link and redirect in the app.
+  const router = createBrowserRouter(
+    [
+      {
+        element: <AppShell />,
+        children: [
+          { path: '/login', element: <LoginPage /> },
+          {
+            element: <RequireSession />,
+            children: [
+              { index: true, element: <WorldsPage /> },
+              { path: 'worlds/:worldId', element: <WorldRoomPage /> },
+              { path: '*', element: <NotFoundPage /> }
+            ]
+          }
+        ]
+      }
+    ],
+    { basename: import.meta.env.BASE_URL }
+  );
 
   return <RouterProvider router={router} />;
 }

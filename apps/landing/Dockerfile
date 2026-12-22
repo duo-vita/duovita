@@ -1,4 +1,5 @@
 # Build context is the repository root (pnpm workspace + root lockfile + root .npmrc).
+# The image serves the landing site at / and the web client at /app/ (test stand, infra/test).
 # Base images are digest-pinned; update both tag and digest together.
 FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS build
 WORKDIR /source
@@ -10,10 +11,19 @@ COPY apps/client/package.json apps/client/
 COPY apps/landing/package.json apps/landing/
 COPY packages/api-client/package.json packages/api-client/
 COPY packages/ui/package.json packages/ui/
-RUN pnpm install --frozen-lockfile --filter @duovita/landing...
+# Landing plus the client with its workspace dependencies (@duovita/api-client, @duovita/ui).
+RUN pnpm install --frozen-lockfile --filter @duovita/landing... --filter @duovita/client...
 
 COPY apps/landing/ apps/landing/
 RUN pnpm --filter @duovita/landing build
+
+# Web client for the shared-host test stand, built under the /app/ base path (VITE_BASE_PATH, see
+# apps/client/vite.config.ts); the workspace packages are consumed from source. The default build
+# (base /) used by the native shells is unchanged.
+COPY apps/client/ apps/client/
+COPY packages/api-client/ packages/api-client/
+COPY packages/ui/ packages/ui/
+RUN VITE_BASE_PATH=/app/ pnpm --filter @duovita/client build
 
 # Rebuild Caddy v2.11.9 from the exact upstream tag with the official builder image (Go 1.27.5,
 # xcaddy v0.4.7): the published 2.11.9 runtime binary is built with Go 1.27.3 and fails the
@@ -32,6 +42,7 @@ RUN apk upgrade --no-cache
 # Replace the stock Go 1.27.3 binary with the Go 1.27.5 build (root-owned, not writable by 10001).
 COPY --from=caddybuild /out/caddy /usr/bin/caddy
 COPY --from=build --chown=10001:10001 /source/apps/landing/dist /srv
+COPY --from=build --chown=10001:10001 /source/apps/client/dist /srv-app
 COPY --chown=10001:10001 infra/Caddyfile /etc/caddy/Caddyfile
 RUN mkdir -p /data /config && chown -R 10001:10001 /data /config
 USER 10001:10001

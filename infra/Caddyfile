@@ -27,6 +27,16 @@
     reverse_proxy api:8080
   }
 
+  # Web client built under the /app/ base path (VITE_BASE_PATH, apps/client): static files with an SPA
+  # fallback. The /app prefix is stripped for the file lookup; /api and /hubs stay at the origin.
+  # Keep this block identical in infra/test/Caddyfile.web (pinned by scripts/tests).
+  redir /app /app/ 308
+  handle_path /app/* {
+    root * /srv-app
+    try_files {path} {path}/ /index.html
+    file_server
+  }
+
   handle {
     root * /srv
     file_server

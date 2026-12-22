@@ -19,8 +19,9 @@
 	<PackageVersion Include="Aspire.Hosting.Dotnet" Version="17.0.2" />
 	<PackageVersion Include="Aspire.Hosting.PostgreSQL" Version="17.0.2" />
 
-	<!-- EF Core / Npgsql -->
+	<!-- EF Core / Npgsql (Relational pinned explicitly: the Npgsql provider accepts an older Relational patch, which ships a split graph in Docker publish) -->
 	<PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.16" />
+	<PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.16" />
 	<PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16" />
 	<PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
 	<PackageVersion Include="Npgsql" Version="10.0.4" />

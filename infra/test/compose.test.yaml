@@ -1,0 +1,180 @@
+# DuoVita TEST stand on a shared host: application containers only (infra/README.md "Shared-host test
+# stand"). TLS, routing and the database are host services shared with other sites, so this file has no
+# reverse-proxy and no database container, publishes every service on 127.0.0.1 only and reaches the host
+# PostgreSQL through host.docker.internal. Synthetic data only; never use it for real data.
+# Images are immutable references that scripts/ops/deploy-test.sh verifies against images.lock.json.
+name: ${DUOVITA_PROJECT:?Set DUOVITA_PROJECT to the compose project name, e.g. duovita-test}
+
+x-logging: &json-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-database: &database
+  ConnectionStrings__Dating: Host=host.docker.internal;Port=5432;Database=${DB_NAME:?Set DB_NAME};Username=${DB_USER:?Set DB_USER};Password=${DB_PASSWORD:?Set DB_PASSWORD}
+
+services:
+  migrate:
+    # One-shot schema migration (EF migrations + Orleans ADO.NET schema), same image as the production
+    # candidate. The entry point is replaced so MIGRATIONS_COMMAND runs exactly once.
+    image: ${MIGRATIONS_IMAGE:?Set MIGRATIONS_IMAGE to an immutable tag or digest (no latest)}
+    pull_policy: never
+    restart: "no"
+    user: "${MIGRATIONS_UID:-1654}:${MIGRATIONS_GID:-1654}"
+    entrypoint: ["sh", "-c", "${MIGRATIONS_COMMAND:?Set MIGRATIONS_COMMAND, e.g. dotnet DuoVita.Migrations.dll}"]
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      <<: *database
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    logging: *json-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 384M
+
+  api:
+    image: ${API_IMAGE:?Set API_IMAGE to an immutable tag or digest (no latest)}
+    pull_policy: never
+    restart: unless-stopped
+    init: true
+    user: "${API_UID:-1654}:${API_GID:-1654}"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_HTTP_PORTS: "8080"
+      # Only the test domain is accepted as Host header (requests without one stay allowed).
+      AllowedHosts: ${DUOVITA_DOMAIN:?Set DUOVITA_DOMAIN}
+      # Synthetic password-less login: enabled on the test stand only by the recorded owner decision
+      # (infra/README.md "Authentication and synthetic login"); deploy-test.sh refuses `true` without it.
+      Auth__AllowSyntheticAuth: ${AUTH_ALLOW_SYNTHETIC_AUTH:-false}
+      Orleans__SiloPort: "11111"
+      Orleans__GatewayPort: "30000"
+      Orleans__AdvertisedHost: api
+      DataProtection__KeyDirectory: /keys
+      <<: *database
+    volumes:
+      - api-keys:/keys
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      # Readiness: database + Orleans. The .NET base image has no curl/wget; bash /dev/tcp is used.
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080 && printf \"GET /api/health/ready HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q \"HTTP/1.[01] 200\" <&3'"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    # Loopback only: the shared host Caddy proxies /health, /api/* and /hubs/* here (one hop).
+    ports:
+      - "127.0.0.1:${API_PORT:?Set API_PORT to a free loopback port}:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    logging: *json-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid
+    stop_grace_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.00"
+          memory: 1024M
+
+  worker:
+    image: ${WORKER_IMAGE:?Set WORKER_IMAGE to an immutable tag or digest (no latest)}
+    pull_policy: never
+    restart: unless-stopped
+    init: true
+    user: "${WORKER_UID:-1654}:${WORKER_GID:-1654}"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      <<: *database
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      api:
+        condition: service_healthy
+    # Process liveness for the non-HTTP worker: succeeds only when a running dotnet process hosts
+    # DuoVita.Worker.dll (same check as compose.prod.yaml).
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'for p in /proc/[0-9]*; do grep -aq DuoVita.Worker.dll "$$p/cmdline" 2>/dev/null && [ "$$(cat "$$p/comm" 2>/dev/null)" = dotnet ] && exit 0; done; exit 1'
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    logging: *json-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid
+    stop_grace_period: 60s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 512M
+
+  web:
+    # Landing (/) and the web client (/app/): static files of the duovita-landing image plus its Caddy.
+    # The stand's Caddyfile is mounted read-only: static content only, no API proxying, no OpenAPI.
+    image: ${WEB_IMAGE:?Set WEB_IMAGE to an immutable tag or digest (no latest)}
+    pull_policy: never
+    restart: unless-stopped
+    init: true
+    user: "10001:10001"
+    environment:
+      XDG_CONFIG_HOME: /config
+      XDG_DATA_HOME: /data
+    ports:
+      - "127.0.0.1:${APP_PORT:?Set APP_PORT to a free loopback port}:80"
+    volumes:
+      - ${WEB_CADDYFILE:?Set WEB_CADDYFILE to infra/test/Caddyfile.web on the host}:/etc/caddy/Caddyfile:ro
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/ >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    logging: *json-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    read_only: true
+    tmpfs:
+      - /data:size=16m,noexec,nosuid
+      - /config:size=16m,noexec,nosuid
+      - /tmp:size=16m,noexec,nosuid
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 128M
+
+volumes:
+  # API DataProtection key ring (session cookies); survives redeployments. Never `docker compose down -v`.
+  api-keys:

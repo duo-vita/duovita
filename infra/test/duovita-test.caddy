@@ -1,0 +1,43 @@
+# DuoVita TEST stand in the shared host-level Caddy (infra/README.md "Shared-host test stand").
+# Install (host): sudo cp infra/test/duovita-test.caddy /etc/caddy/sites/ && add the three variables to
+# /etc/caddy/env, validate the way the service loads its environment and reload (host guide § 4):
+#   sudo systemd-run --wait --pipe --quiet -p EnvironmentFile=/etc/caddy/env caddy validate --config /etc/caddy/Caddyfile
+#   sudo systemctl reload caddy
+# {$DUOVITA_TEST_DOMAIN}, {$DUOVITA_TEST_PORT} (web) and {$DUOVITA_TEST_API_PORT} (api) come from
+# /etc/caddy/env (systemd EnvironmentFile).
+
+{$DUOVITA_TEST_DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "DENY"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+
+	request_body {
+		max_size 25MB
+	}
+
+	# The API is proxied directly (one hop, like the production candidate) so the API sees the client
+	# address and scheme from this proxy only. /api/* keeps its prefix (contract routes).
+	handle /health {
+		reverse_proxy 127.0.0.1:{$DUOVITA_TEST_API_PORT}
+	}
+
+	handle /api/* {
+		reverse_proxy 127.0.0.1:{$DUOVITA_TEST_API_PORT}
+	}
+
+	handle /hubs/* {
+		reverse_proxy 127.0.0.1:{$DUOVITA_TEST_API_PORT}
+	}
+
+	# Landing (/) and the web client (/app/): static files of the web container.
+	handle {
+		reverse_proxy 127.0.0.1:{$DUOVITA_TEST_PORT}
+	}
+}

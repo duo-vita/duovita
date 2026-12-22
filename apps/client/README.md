@@ -75,6 +75,24 @@ Select-String -Path dist\sw.js -Pattern 'NetworkOnly' | Select-Object -First 1
 Select-String -Path dist\sw.js -Pattern '/api/' | Measure-Object
 ```
 
+## Base path
+
+The default build is published at `/`. `VITE_BASE_PATH` builds the same client for a base path, e.g.
+the shared-host test stand that serves it at `https://test.duovita.ru/app/`:
+
+```powershell
+$env:VITE_BASE_PATH = '/app/'; pnpm --filter @duovita/client build; Remove-Item Env:VITE_BASE_PATH
+```
+
+The value is normalised to a path that starts and ends with `/` (`/app` and `app/` also mean `/app/`);
+URLs and relative paths are rejected. Vite rebases every asset reference in `index.html`, the web
+manifest (`id`, `start_url`, `scope`, icons) and the service worker (`registerSW.js` registers
+`/app/sw.js` with scope `/app/`, the navigation fallback is `/app/index.html`), and
+`App.tsx` passes `import.meta.env.BASE_URL` as the router `basename`. `/api` and `/hubs` stay
+origin-relative and are **not** prefixed with the base, so the host must keep serving them at the
+origin root. Dev server, `vite preview`, the Capacitor shells and the e2e suite use the default build
+and are unaffected. Do not set `VITE_BASE_PATH` for a native (Capacitor) build.
+
 ## Capacitor
 
 `capacitor.config.ts` uses `appId: 'app.duovita.client'` as an **approved-placeholder**: it must be
@@ -149,5 +167,6 @@ the real database persists between runs.
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `VITE_API_PROXY_TARGET` | `http://localhost:56932` | Dev and preview proxy for `/api` and `/hubs`. |
+| `VITE_BASE_PATH` | `/` | Base path the web client is published under (`/app/` on the test stand); applies to assets, manifest, service worker and router. Build-time only; never set for native builds. |
 | `VITE_API_BASE_URL` | empty (relative) | Absolute API base for native (Capacitor) builds; must be `https://…` on native platforms (`http://` is rejected when the native shell starts: Android blocks cleartext traffic). |
 | `LIVE_SMOKE` | unset | `1` enables `e2e/live-api-smoke.spec.ts` against the real API through the preview proxy. |
