@@ -18,6 +18,8 @@ public static class ApiEndpoints
         MapAuth(api);
         MapCatalog(api);
         MapWorlds(api);
+        api.MapPairInvitationEndpoints();
+        api.MapChapterEndpoints();
         MapAdmin(api);
 
         return app;

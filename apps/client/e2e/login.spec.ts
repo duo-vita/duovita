@@ -12,8 +12,9 @@ test.describe('synthetic sign-in', () => {
 
     await loginAs(page, 'alice');
     await expect(page.getByRole('heading', { name: 'Ваши миры' })).toBeVisible();
-    await expect(page.getByText('demo-world-1')).toBeVisible();
-    await expect(page.getByText(/1\s000\sDV/)).toBeVisible();
+    const firstWorld = page.getByText('demo-world-1').locator('..').locator('..');
+    await expect(firstWorld).toBeVisible();
+    await expect(firstWorld.getByText(/1\s000\sDV/)).toBeVisible();
 
     const loginCall = api.calls.find((call) => call.url.endsWith('/api/auth/login'));
     expect(loginCall?.body).toEqual({ userName: 'alice' });

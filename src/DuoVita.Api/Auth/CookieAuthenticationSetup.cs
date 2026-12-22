@@ -115,8 +115,10 @@ public static class CookieAuthenticationSetup
 
         var directory = context.HttpContext.RequestServices.GetRequiredService<ISyntheticUserDirectory>();
         var user = await directory.FindAsync(userName, context.HttpContext.RequestAborted);
-        if (user is null)
+        if (user is null || (user.IsAdmin && !authOptions.AllowSyntheticAdminAuth))
         {
+            // Revokes both removed identities and admin cookies issued before the independent admin
+            // switch was disabled. Rebuilding roles alone would otherwise preserve admin presence.
             context.RejectPrincipal();
             return;
         }

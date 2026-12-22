@@ -10,6 +10,54 @@ public static class WorldEventTypes
     public static readonly IReadOnlyList<string> All = [PurchaseProposed, PurchaseConfirmed, WorldUpdated];
 }
 
+/// <summary>Stable Feature 002 event names. Live transport carries a private-safe invalidation only.</summary>
+public static class ChapterEventTypes
+{
+    public const string ChapterCreated = "chapterCreated";
+    public const string WishesSubmitted = "wishesSubmitted";
+    public const string WishesWithdrawn = "wishesWithdrawn";
+    public const string WishesRevealed = "wishesRevealed";
+    public const string ProposalCreated = "proposalCreated";
+    public const string ProposalConfirmed = "proposalConfirmed";
+    public const string ProposalDeclined = "proposalDeclined";
+    public const string ProposalWithdrawn = "proposalWithdrawn";
+    public const string ProposalCancelled = "proposalCancelled";
+    public const string FinishRequested = "finishRequested";
+    public const string FinishAgreed = "finishAgreed";
+    public const string FinishWithdrawn = "finishWithdrawn";
+    public const string ChapterCompleted = "chapterCompleted";
+    public const string ChapterEnded = "chapterEnded";
+    public const string ChapterChanged = "chapterChanged";
+
+    public static readonly IReadOnlyList<string> Durable =
+    [
+        ChapterCreated,
+        WishesSubmitted,
+        WishesWithdrawn,
+        WishesRevealed,
+        ProposalCreated,
+        ProposalConfirmed,
+        ProposalDeclined,
+        ProposalWithdrawn,
+        ProposalCancelled,
+        FinishRequested,
+        FinishAgreed,
+        FinishWithdrawn,
+        ChapterCompleted,
+        ChapterEnded,
+    ];
+}
+
+/// <summary>Canonical event vocabulary serialized by SignalRWorldEvent.</summary>
+public static class SignalRWorldEventTypes
+{
+    public static readonly IReadOnlyList<string> All =
+    [
+        .. WorldEventTypes.All,
+        ChapterEventTypes.ChapterChanged,
+    ];
+}
+
 /// <summary>Allowed values of the health view strings. Mirrors the approved contract.</summary>
 public static class HealthValues
 {
@@ -86,3 +134,152 @@ public sealed record SignalRWorldEvent(
     long? Budget,
     PurchaseView? Purchase,
     DateTimeOffset OccurredAtUtc);
+
+public sealed record PairInvitationCreateRequest(
+    string InviteeUserName,
+    bool AdultConfirmed,
+    bool PrivacyAcknowledged,
+    string PrivacyVersion,
+    string Locale);
+
+public sealed record PairInvitationCreateView(
+    Guid InvitationId,
+    string Token,
+    string InviteeUserName,
+    string InviteeDisplayNameRu,
+    string InviteeDisplayNameEn,
+    DateTimeOffset ExpiresAtUtc,
+    string Status);
+
+public sealed record PairInvitationAcceptRequest(
+    string Token,
+    bool AdultConfirmed,
+    bool PrivacyAcknowledged,
+    string PrivacyVersion,
+    string Locale);
+
+public sealed record PairInvitationAcceptView(
+    Guid InvitationId,
+    string ChapterId,
+    string Status,
+    DateTimeOffset AcceptedAtUtc);
+
+public sealed record SubmitChapterWishesRequest(
+    IReadOnlyList<string> SelectionIds,
+    bool ReserveBudget,
+    IReadOnlyDictionary<string, string>? Reasons,
+    long ExpectedVersion,
+    long DraftVersion);
+
+public sealed record ChapterVersionRequest(long ExpectedVersion);
+
+public sealed record ProposeChapterPurchaseRequest(string ItemId, int Quantity, long ExpectedVersion);
+
+public sealed record ChapterMutationView(long Version);
+
+public sealed record ChapterWishView(
+    string ParticipantId,
+    IReadOnlyList<string> SelectionIds,
+    bool ReserveBudget,
+    IReadOnlyDictionary<string, string> Reasons,
+    string Status,
+    long DraftVersion,
+    DateTimeOffset? SubmittedAtUtc,
+    DateTimeOffset? RevealedAtUtc);
+
+public sealed record ChapterParticipantDetailView(
+    string UserName,
+    string ParticipantId,
+    LocalizedName DisplayName,
+    int Order);
+
+public sealed record ChapterActorView(
+    string UserName,
+    string ParticipantId,
+    ChapterWishView? Wish,
+    IReadOnlyList<string> ValidActions);
+
+public sealed record ChapterPartnerView(
+    string UserName,
+    string ParticipantId,
+    string? WishStatus,
+    bool HasSubmittedWishes);
+
+public sealed record ChapterCatalogItemView(
+    string ItemId,
+    long Price,
+    LocalizedName Name,
+    LocalizedName Description,
+    string? ScenePosition,
+    int Ordering);
+
+public sealed record ChapterProposalView(
+    Guid ProposalId,
+    string ItemId,
+    int Quantity,
+    long UnitPrice,
+    long TotalCost,
+    string ProposedBy,
+    long ExpectedWorldVersion,
+    string Status,
+    string? ResolvedBy,
+    DateTimeOffset CreatedAtUtc,
+    DateTimeOffset? ResolvedAtUtc);
+
+public sealed record ChapterFinishRequestView(
+    Guid FinishRequestId,
+    long RecapVersion,
+    string RecapHash,
+    string RequestedByParticipantId,
+    string? SecondAgreedByParticipantId,
+    string Status,
+    DateTimeOffset RequestedAtUtc,
+    DateTimeOffset? ResolvedAtUtc);
+
+public sealed record ChapterKeepsakeView(
+    Guid KeepsakeId,
+    long FinalVersion,
+    string FinalStateHash,
+    long Balance,
+    IReadOnlyDictionary<string, int> Inventory,
+    LocalizedName Title,
+    string ThumbnailReference,
+    DateTimeOffset CreatedAtUtc);
+
+/// <summary>Actor-specific Feature 002 projection. Partner wish content is absent until mutual reveal.</summary>
+public sealed record ChapterView(
+    string ChapterId,
+    string ScenarioId,
+    int ScenarioVersion,
+    string ScenarioSnapshotHash,
+    long Version,
+    string Lifecycle,
+    long Balance,
+    string Currency,
+    DateTimeOffset CreatedAtUtc,
+    DateTimeOffset? CompletedAtUtc,
+    DateTimeOffset? EndedAtUtc,
+    ChapterActorView Self,
+    ChapterPartnerView? Partner,
+    IReadOnlyList<ChapterParticipantDetailView> Participants,
+    IReadOnlyList<InventoryItemView> Inventory,
+    IReadOnlyList<ChapterCatalogItemView> Catalog,
+    IReadOnlyList<ChapterWishView> RevealedWishes,
+    IReadOnlyList<ChapterProposalView> Proposals,
+    ChapterFinishRequestView? FinishRequest,
+    ChapterKeepsakeView? Keepsake);
+
+public static class ChapterActionNames
+{
+    public const string SubmitWishes = "submit-wishes";
+    public const string WithdrawWishes = "withdraw-wishes";
+    public const string Propose = "propose";
+    public const string ConfirmProposal = "confirm-proposal";
+    public const string DeclineProposal = "decline-proposal";
+    public const string WithdrawProposal = "withdraw-proposal";
+    public const string SuggestAlternative = "suggest-alternative";
+    public const string RequestFinish = "request-finish";
+    public const string AgreeFinish = "agree-finish";
+    public const string WithdrawFinish = "withdraw-finish";
+    public const string Exit = "exit";
+}

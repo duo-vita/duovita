@@ -60,6 +60,7 @@ internal static class ContractComponents
     public const string ForbiddenResponse = "Forbidden";
     public const string NotFoundResponse = "NotFound";
     public const string ConflictResponse = "Conflict";
+    public const string PayloadTooLargeResponse = "PayloadTooLarge";
 
     /// <summary>Registers the shared parameters, error responses and enum schema. Idempotent.</summary>
     public static OpenApiComponents Ensure(OpenApiDocument document)
@@ -110,6 +111,7 @@ internal static class ContractComponents
         components.Responses.TryAdd(ForbiddenResponse, ProblemResponse(document, "Authenticated but not allowed"));
         components.Responses.TryAdd(NotFoundResponse, ProblemResponse(document, "Unknown resource"));
         components.Responses.TryAdd(ConflictResponse, ProblemResponse(document, "State conflict"));
+        components.Responses.TryAdd(PayloadTooLargeResponse, ProblemResponse(document, "Request body exceeds the endpoint limit"));
 
         // The scheme and the global requirement mirror the cookie every non-anonymous endpoint needs.
         components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
@@ -313,7 +315,7 @@ public sealed class ContractSchemaTransformer : IOpenApiSchemaTransformer
             switch (name)
             {
                 case "type":
-                    schema.Enum = EnumValues(WorldEventTypes.All);
+                    schema.Enum = EnumValues(SignalRWorldEventTypes.All);
                     break;
 
             }
@@ -444,6 +446,7 @@ public sealed class ContractOperationTransformer : IOpenApiOperationTransformer
         [StatusCodes.Status403Forbidden] = ContractComponents.ForbiddenResponse,
         [StatusCodes.Status404NotFound] = ContractComponents.NotFoundResponse,
         [StatusCodes.Status409Conflict] = ContractComponents.ConflictResponse,
+        [StatusCodes.Status413PayloadTooLarge] = ContractComponents.PayloadTooLargeResponse,
     };
 
     public Task TransformAsync(OpenApiOperation operation, OpenApiOperationTransformerContext context, CancellationToken cancellationToken)
@@ -480,6 +483,13 @@ public sealed class ContractOperationTransformer : IOpenApiOperationTransformer
         if (operation.Responses is not { } responses)
         {
             return Task.CompletedTask;
+        }
+
+        if (operation.RequestBody is not null)
+        {
+            responses.TryAdd(
+                StatusCodes.Status413PayloadTooLarge.ToString(CultureInfo.InvariantCulture),
+                new OpenApiResponseReference(ContractComponents.PayloadTooLargeResponse, document, null));
         }
 
         foreach (var statusCode in responses.Keys.ToList())

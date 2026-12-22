@@ -1,0 +1,59 @@
+{
+	"schemaVersion": 1,
+	"scenarioId": "first-home",
+	"scenarioVersion": 1,
+	"room": {
+		"logicalWidth": 640,
+		"logicalHeight": 360,
+		"rendering": "procedural-vector",
+		"background": "unfurnished-first-home"
+	},
+	"upgrades": [
+		{
+			"itemId": "bed",
+			"scenePosition": "sleeping-area",
+			"primitive": "bed",
+			"placement": { "x": 76, "y": 168, "width": 152, "height": 82 },
+			"palette": ["#6f8291", "#e8ded2", "#5b4437"],
+			"label": { "ru": "Кровать в спальном уголке", "en": "Bed in the sleeping area" }
+		},
+		{
+			"itemId": "sofa",
+			"scenePosition": "sitting-area",
+			"primitive": "sofa",
+			"placement": { "x": 270, "y": 168, "width": 150, "height": 72 },
+			"palette": ["#7a5a46", "#9a765d", "#543a2e"],
+			"label": { "ru": "Диван в общей зоне отдыха", "en": "Sofa in the shared sitting area" }
+		},
+		{
+			"itemId": "table-kitchen",
+			"scenePosition": "dining-area",
+			"primitive": "table-and-cabinet",
+			"placement": { "x": 472, "y": 184, "width": 116, "height": 92 },
+			"palette": ["#b58a5d", "#d8c3a5", "#5d4433"],
+			"label": { "ru": "Стол и кухня в обеденной зоне", "en": "Table and kitchen in the dining area" }
+		},
+		{
+			"itemId": "game-console",
+			"scenePosition": "entertainment-corner",
+			"primitive": "console-and-screen",
+			"placement": { "x": 274, "y": 44, "width": 120, "height": 76 },
+			"palette": ["#28333b", "#d7e2dc", "#bf6b4a"],
+			"label": { "ru": "Игровой уголок", "en": "Entertainment corner" }
+		},
+		{
+			"itemId": "weekend-trip",
+			"scenePosition": "memory-board",
+			"primitive": "postcard",
+			"placement": { "x": 502, "y": 42, "width": 58, "height": 44 },
+			"palette": ["#f0d9ad", "#5c7d78", "#b95f4a"],
+			"label": { "ru": "Открытка на доске воспоминаний", "en": "Postcard on the memory board" }
+		}
+	],
+	"provenance": {
+		"original": true,
+		"assetSource": "repository-authored geometric definitions",
+		"externalAssetCount": 0,
+		"copyrightNotice": "No external or copyrighted assets are included."
+	}
+}

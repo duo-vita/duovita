@@ -53,9 +53,12 @@ services:
       ASPNETCORE_HTTP_PORTS: "8080"
       # Only the test domain is accepted as Host header (requests without one stay allowed).
       AllowedHosts: ${DUOVITA_DOMAIN:?Set DUOVITA_DOMAIN}
-      # Synthetic password-less login: enabled on the test stand only by the recorded owner decision
-      # (infra/README.md "Authentication and synthetic login"); deploy-test.sh refuses `true` without it.
+      # Participant synthetic login is operator-approved; public admin login remains separately disabled.
       Auth__AllowSyntheticAuth: ${AUTH_ALLOW_SYNTHETIC_AUTH:-false}
+      Auth__AllowSyntheticAdminAuth: ${AUTH_ALLOW_SYNTHETIC_ADMIN_AUTH:-false}
+      # The public test stand uses a low-volume fixed window and never queues rejected requests.
+      ApiRateLimit__PermitLimit: "${API_RATE_LIMIT_PERMIT_LIMIT:-5}"
+      ApiRateLimit__WindowSeconds: "${API_RATE_LIMIT_WINDOW_SECONDS:-10}"
       Orleans__SiloPort: "11111"
       Orleans__GatewayPort: "30000"
       Orleans__AdvertisedHost: api

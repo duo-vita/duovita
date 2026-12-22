@@ -26,9 +26,11 @@ public static class InfrastructureServiceCollectionExtensions
 
         services.AddScoped<IWorldStateStore, WorldStateStore>();
         services.AddScoped<IWorldReadModel, WorldReadModel>();
+        services.AddScoped<IChapterMembership>(provider => provider.GetRequiredService<IWorldReadModel>());
         services.AddScoped<IOutboxStore, OutboxStore>();
         services.AddScoped<IReconciliationStore, ReconciliationStore>();
         services.AddScoped<ISyntheticUserDirectory, SyntheticUserDirectory>();
+        services.AddScoped<IChapterMembership, PairInvitationStore>();
 
         services.AddSingleton<IEventBus, InProcessEventBus>();
         services.AddSingleton<IWorldEventPublisher, EventBusWorldEventPublisher>();
@@ -54,7 +56,7 @@ public static class InfrastructureServiceCollectionExtensions
     /// </summary>
     private static void AddAiChatClient(IServiceCollection services, IConfiguration configuration)
     {
-// The selection is made at registration time so a misconfigured host fails fast; the default comes
+        // The selection is made at registration time so a misconfigured host fails fast; the default comes
         // from AiOptions itself so the option and the registered client can never disagree.
         var configuredProvider = configuration[$"{AiOptions.SectionName}:Provider"];
         var provider = string.IsNullOrWhiteSpace(configuredProvider) ? new AiOptions().Provider : configuredProvider.Trim();

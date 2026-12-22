@@ -75,11 +75,14 @@ class SharedHostTestStandTests(unittest.TestCase):
             self.assertIn('"host.docker.internal:host-gateway"', bodies[name], name)
         self.assertNotIn("host.docker.internal", bodies["web"])
 
-    def test_api_keeps_the_production_host_filter_and_the_guarded_login_variable(self):
+    def test_api_keeps_the_production_host_filter_and_guarded_test_stand_safety_values(self):
         api = service_bodies(self.compose)["api"]
         self.assertIn("AllowedHosts: ${DUOVITA_DOMAIN:?Set DUOVITA_DOMAIN}", api)
         self.assertNotIn('AllowedHosts: "*"', self.compose)
         self.assertIn("Auth__AllowSyntheticAuth: ${AUTH_ALLOW_SYNTHETIC_AUTH:-false}", api)
+        self.assertIn("Auth__AllowSyntheticAdminAuth: ${AUTH_ALLOW_SYNTHETIC_ADMIN_AUTH:-false}", api)
+        self.assertIn('ApiRateLimit__PermitLimit: "${API_RATE_LIMIT_PERMIT_LIMIT:-5}"', api)
+        self.assertIn('ApiRateLimit__WindowSeconds: "${API_RATE_LIMIT_WINDOW_SECONDS:-10}"', api)
         self.assertIn("ASPNETCORE_ENVIRONMENT: Production", api)
         for name in SERVICES:
             for hardening in ("read_only: true", "no-new-privileges:true", "- ALL"):
@@ -133,6 +136,9 @@ class SharedHostTestStandTests(unittest.TestCase):
             "is not a stand variable", "^duovita-test(-[a-z0-9]+)?$",
             "must reference the $repo image", "images.lock.json was exported from",
             'if cfg.get("name") != project', 'if set(services) != expected',
+            "AUTH_ALLOW_SYNTHETIC_ADMIN_AUTH must remain false", "ApiRateLimit__PermitLimit differs",
+            "public admin login must return 403", "low-volume rate limit did not return 429",
+            "API rate limit did not recover after its window", "exact source revision",
             # Code review (Issue #44): unknown arguments, a dirty checkout and the public OpenAPI probe.
             "unknown argument", "modified or untracked files under infra/test or scripts/ops",
             "OpenAPI must not be exposed through the public web front", '|| on_failure "compose up did not bring the stand up"',
@@ -172,6 +178,12 @@ class SharedHostTestStandTests(unittest.TestCase):
         example = read(TEST / "env.test.example")
         self.assertIn("AUTH_ALLOW_SYNTHETIC_AUTH=false", example)
         self.assertIn("SYNTHETIC_AUTH_APPROVAL_REF=", example)
+        self.assertIn("AUTH_ALLOW_SYNTHETIC_ADMIN_AUTH=false", example)
+        self.assertIn("API_RATE_LIMIT_PERMIT_LIMIT=5", example)
+        self.assertIn("API_RATE_LIMIT_WINDOW_SECONDS=10", example)
+        self.assertIn("**Updates and rollback.**", readme)
+        self.assertIn("public admin login returns 403", readme)
+        self.assertIn("429 with `Retry-After`", readme)
         # Compose resolves a relative bind-mount source against the Compose file directory (infra/test/):
         # ./infra/test/Caddyfile.web would become infra/test/infra/test/Caddyfile.web (an empty directory).
         self.assertIn("WEB_CADDYFILE=./Caddyfile.web", example)

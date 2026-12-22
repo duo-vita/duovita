@@ -41,7 +41,7 @@
 	  "mallory": "Mallory"
 	}
   },
-  "worlds": {
+	"worlds": {
 	"metaTitle": "Your worlds — DuoVita",
 	"title": "Your worlds",
 	"subtitle": "One world is one shared apartment. Pick a world to enter.",
@@ -49,9 +49,11 @@
 	"emptyBody": "A synthetic world appears after a participant signs in.",
 	"loadError": "Could not load the world list",
 	"open": "Open world",
+	"continueChapter": "Continue chapter",
+	"chapter": "First Home chapter",
 	"version": "World version: {version}",
 	"worldLabel": "World {worldId}"
-  },
+	},
   "world": {
 	"metaTitle": "World {worldId} — DuoVita",
 	"budget": "Shared budget",
@@ -148,7 +150,181 @@
 	"traceId": "Trace id: {traceId}",
 	"boundaryBody": "The screen could not be rendered. Reload the page to continue."
   },
-  "a11y": {
+	"invitation": {
+		"metaTitle": "Synthetic chapter invitation — DuoVita",
+		"title": "Enter the test chapter",
+		"syntheticOnly": "Synthetic fixture invitation for two participants only.",
+		"body": "Enter the one-time token, then confirm the safety notices to open the shared chapter.",
+		"tokenLabel": "One-time invitation token",
+		"tokenHint": "Enter the token in this field. It is never added to the address or browser history.",
+		"adult": "I confirm that I am 18 or older.",
+		"privacy": "I have read the synthetic-demo privacy notice.",
+		"accept": "Accept invitation",
+		"accepting": "Accepting…",
+		"invalidTitle": "This invitation is incomplete",
+		"invalidBody": "An invitation identifier is required. No chapter data was loaded.",
+		"errorTitle": "Invitation could not be accepted",
+		"errorBody": "Check the token and ask for a new synthetic invitation if needed. No chapter details were loaded."
+	},
+	"chapter": {
+		"metaTitle": "Our First Home — DuoVita",
+		"title": "Our First Home",
+		"goal": "Make a shared home at your own pace.",
+		"balance": "Shared virtual balance",
+		"balanceValue": "{amount, number} {currency}",
+		"participants": "Chapter participants",
+		"you": "you",
+		"partner": "partner",
+		"arrival": {
+			"title": "Move into your first home",
+			"narrator": "The keys are yours! The new apartment has only the basics and a few boxes. You have 1,000 game coins. What would make each of you feel at home?",
+			"choose": "Choose what matters to you",
+			"exploreRoom": "Explore the room",
+			"browseCatalog": "Browse the catalog"
+		},
+		"stage": "Chapter stage",
+		"connected": "Your chapter data is available.",
+		"reconnecting": "Reconnecting. The last authoritative view is read-only until refresh.",
+		"offline": "You are offline. Refresh the chapter when the connection returns.",
+		"refresh": "Refresh chapter",
+		"action": "Current chapter action",
+		"checkingResult": "Checking the result…",
+		"accessDeniedTitle": "This chapter is not available to this account (403)",
+		"accessDeniedBody": "Only the two active participants may open this chapter. No chapter details were loaded.",
+		"unavailableTitle": "Chapter unavailable",
+		"unavailableBody": "The chapter could not be found. Refresh, or return and choose an available world.",
+		"participant": { "ready": "Ready", "choosing": "Choosing", "arrived": "Arrived" },
+		"stages": { "arrival": "Arrival", "wishes": "Private wishes", "waiting": "Waiting", "reveal": "Mutual reveal", "decision": "Shared decision", "finish": "Finish" },
+		"safety": {
+			"menuLabel": "Chapter safety controls",
+			"pause": "Pause",
+			"leave": "Leave chapter",
+			"leaveTitle": "Leave this chapter?",
+			"leaveBody": "Leaving is terminal. Pending chapter actions are cancelled and this account cannot make later chapter writes.",
+			"confirmLeave": "Leave chapter",
+			"cancel": "Keep playing"
+		},
+		"room": {
+			"title": "Shared room",
+			"sceneLabel": "Visible 2D room showing the current authoritative inventory",
+			"sceneUnavailable": "The scene could not start. The item list and chapter actions remain available.",
+			"inventory": "Room inventory",
+			"empty": "No purchases yet. The basic room and boxes remain."
+		},
+		"wishes": {
+			"title": "What would you like in your home?",
+			"privacy": "Your wishes stay private until both participants submit.",
+			"draft": "Unsent draft",
+			"selectedCount": "Selected: {count} of {maximum}",
+			"reserve": "Keep coins in reserve",
+			"reserveDescription": "Choose an intentional savings outcome instead of item wishes.",
+			"reasons": "Optional reason for {name}",
+			"reasonComfort": "Comfort",
+			"reasonFunTogether": "Fun together",
+			"reasonPractical": "Practical",
+			"reasonILikeIt": "I like it",
+			"reasonSaveForLater": "Save for later",
+			"selectItem": "Select {name}",
+			"deselectItem": "Deselect {name}",
+			"selectReason": "Choose reason {reason} for {name}",
+			"submit": "Submit privately",
+			"submitting": "Submitting…",
+			"notReady": "Not sure yet",
+			"pause": "Pause",
+			"submitHint": "Choose up to two different items, or reserve the budget. Nothing is spent by a wish.",
+			"price": "{amount, number} virtual {currency}"
+		},
+		"reveal": {
+			"waitingTitle": "Your wishes are ready",
+			"waitingBody": "When your partner is ready, you will see both lists. You can close the app and return later.",
+			"partnerChoosing": "Partner is choosing",
+			"partnerReady": "Partner is ready",
+			"title": "Your wishes have been revealed to each other",
+			"privacy": "Both authored lists are now fixed for this chapter.",
+			"yours": "Your wishes",
+			"partner": "Partner's wishes",
+			"inCommon": "In common",
+			"reserved": "Keep the coins in reserve",
+			"chooseProposal": "Choose an item to propose",
+			"edit": "Edit wishes",
+			"withdraw": "Withdraw wishes"
+		},
+		"proposal": {
+			"title": "Shared proposal",
+			"proposedBy": "Proposed by",
+			"youProposed": "You proposed this",
+			"quantity": "Quantity",
+			"currentBalance": "Current virtual balance",
+			"projectedBalance": "Balance after confirmation",
+			"balanceValue": "{amount, number} {currency}",
+			"notSpent": "No money has been spent by this proposal.",
+			"confirm": "Confirm purchase",
+			"decline": "Decline with no changes",
+			"declineHint": "Declining or withdrawing changes nothing and has no penalty.",
+			"suggestAnother": "Suggest another item",
+			"withdraw": "Withdraw proposal",
+			"sending": "Sending…",
+			"staleTitle": "This decision changed",
+			"staleBody": "Refresh and review the current chapter before taking a new explicit action.",
+			"refresh": "Refresh chapter"
+		},
+		"catalog": {
+			"title": "What shall we add first?",
+			"subtitle": "Choose one item, propose a different item, or keep the coins. Quantity is always one and no money is spent by a proposal.",
+			"browseTitle": "Explore the room catalog",
+			"browseSubtitle": "Browse names, descriptions, prices and availability without making a proposal.",
+			"browseBody": "The catalog is read-only until both wish lists are revealed. You can return and keep choosing your own wishes at any time.",
+			"empty": "No catalog items are available to propose right now. Return to your wishes or finish when that action is valid.",
+			"price": "{amount, number} {currency}",
+			"propose": "Propose item",
+			"proposeNamed": "Propose {name}",
+			"proposing": "Sending…",
+			"owned": "Already added to this room.",
+			"unaffordable": "The current virtual balance is too low for this item.",
+			"requestFinish": "Request to finish",
+			"returnToReveal": "View both wish lists",
+			"returnToArrival": "Return to arrival"
+		},
+		"finish": {
+			"title": "Finish the first evening",
+			"purchases": "Agreed room items",
+			"noPurchases": "No purchases",
+			"saved": "Remaining virtual balance: {amount, number} {currency}",
+			"request": "Request to finish",
+			"requested": "Your finish request is waiting for the partner's explicit agreement.",
+			"agree": "Agree to finish",
+			"return": "Return to decisions",
+			"checking": "Checking…",
+			"staleTitle": "The recap changed",
+			"staleBody": "Review the current result before agreeing to it.",
+			"refresh": "Refresh recap"
+		},
+		"paused": {
+			"stage": "Paused",
+			"title": "Chapter paused",
+			"body": "Nothing was sent or confirmed. The authoritative chapter state remains on the server.",
+			"return": "Return to chapter"
+		},
+		"complete": {
+			"badge": "Chapter complete",
+			"title": "Your First Home",
+			"narrator": "Your first home is ready—the way you chose to make it together.",
+			"keepsake": "Your private keepsake",
+			"saved": "Saved virtual balance: {amount, number} {currency}",
+			"savingsOnly": "The full budget is preserved—this is also a completed home.",
+			"exit": "Return home",
+			"feedbackTitle": "Would you play another chapter?",
+			"feedbackBody": "Optional and private. This answer does not change completion or contact the other participant.",
+			"feedback": { "again": "I'd play another chapter", "not-now": "Not now", "skip": "Skip" },
+			"feedbackPrivate": "Your choice is local to this screen and is not stored or shared."
+		},
+		"ended": {
+			"title": "You left the chapter",
+			"body": "Pending actions are cancelled. Confirmed history remains private; no later chapter action or contact is available here.",
+			"home": "Back to your worlds"
+		}
+	},
+	"a11y": {
 	"budgetProgress": "Remaining shared budget"
-  }
+	}
 }

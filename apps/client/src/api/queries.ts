@@ -2,12 +2,13 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   getApiAuthMe,
   getApiCatalog,
+  getApiChaptersChapterId,
   getApiWorlds,
   getApiWorldsWorldId,
   getApiWorldsWorldIdPurchases,
   unwrapData
 } from '@duovita/api-client';
-import type { CatalogResponse, PurchaseView, SessionInfo, WorldView } from '@duovita/api-client';
+import type { CatalogResponse, ChapterView, PurchaseView, SessionInfo, WorldView } from '@duovita/api-client';
 import { markSessionSeen } from '../lib/sessionMarker';
 
 /** Central query keys so SignalR events and mutations invalidate the same caches. */
@@ -16,7 +17,8 @@ export const queryKeys = {
   catalog: ['catalog'] as const,
   worlds: ['worlds', 'list'] as const,
   world: (worldId: string) => ['worlds', 'detail', worldId] as const,
-  purchases: (worldId: string) => ['worlds', worldId, 'purchases'] as const
+  purchases: (worldId: string) => ['worlds', worldId, 'purchases'] as const,
+  chapter: (chapterId: string) => ['chapters', 'detail', chapterId] as const
 };
 
 export function useSession() {
@@ -63,6 +65,21 @@ export function usePurchases(worldId: string) {
       unwrapData<PurchaseView[]>(await getApiWorldsWorldIdPurchases(worldId, { signal })),
     enabled: worldId.length > 0
   });
+}
+
+export function useChapter(chapterId: string) {
+  return useQuery({
+    queryKey: queryKeys.chapter(chapterId),
+    queryFn: async ({ signal }) =>
+      unwrapData<ChapterView>(await getApiChaptersChapterId(chapterId, { signal })),
+    enabled: chapterId.length > 0,
+    retry: false
+  });
+}
+
+export function useInvalidateChapter(chapterId: string) {
+  const queryClient = useQueryClient();
+  return () => queryClient.refetchQueries({ queryKey: queryKeys.chapter(chapterId) });
 }
 
 /** Invalidates every cache that a world event can change. */

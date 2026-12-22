@@ -32,9 +32,26 @@ export async function installMockApi(page: Page, api: MockApi = new MockApi()): 
     });
   });
 
-  // The mocked environment has no SignalR hub: fail the negotiate request fast so the app
-  // degrades to manual refresh instead of retrying a real connection.
-  await page.route('**/hubs/**', (route) => route.abort('failed'));
+  // Provide a minimal SignalR handshake so the browser exercises the same connected state as
+  // the product. Chapter changes still use the contract mock and explicit authoritative refresh.
+  await page.route('**/hubs/worlds/negotiate**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        negotiateVersion: 1,
+        connectionId: 'playwright-world-hub',
+        connectionToken: 'playwright-world-token',
+        availableTransports: [{ transport: 'WebSockets', transferFormats: ['Text'] }]
+      })
+    });
+  });
+  await page.routeWebSocket(/\/hubs\/worlds\?/, (socket) => {
+    socket.onMessage((message) => {
+      const text = message.toString();
+      if (text.includes('"protocol"')) socket.send('{}\u001e');
+    });
+  });
 
   return api;
 }
@@ -53,6 +70,20 @@ export async function openFirstWorld(page: Page): Promise<void> {
   await expect(page.getByText('Ваши миры')).toBeVisible();
   await page.getByRole('link', { name: 'Открыть мир' }).first().click();
   await expect(page.getByRole('heading', { name: 'Общий бюджет' })).toBeVisible();
+}
+
+export async function loginAsLocale(
+  page: Page,
+  userName: 'alice' | 'bob',
+  locale: 'ru' | 'en'
+): Promise<void> {
+  await loginAs(page, userName);
+  if (locale === 'en') await page.getByRole('button', { name: /EN/ }).click();
+}
+
+export async function openFirstHome(page: Page, locale: 'ru' | 'en'): Promise<void> {
+  await page.goto('/chapters/first-home-alice-bob');
+  await expect(page.getByRole('heading', { name: locale === 'ru' ? 'Наш первый дом' : 'Our First Home', exact: true })).toBeVisible();
 }
 
 /**

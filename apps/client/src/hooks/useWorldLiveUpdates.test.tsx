@@ -2,9 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, render } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { HubConnectionState } from '@microsoft/signalr';
-import { createWorldHub, type WorldHub, type WorldHubStatus } from '@duovita/api-client';
+import { createWorldHub, WORLD_EVENT_NAMES, type WorldHub, type WorldHubStatus } from '@duovita/api-client';
 import type { SignalRWorldEvent } from '@duovita/api-client';
-import { useWorldLiveUpdates } from './useWorldLiveUpdates';
+import { useChapterLiveUpdates, useWorldLiveUpdates } from './useWorldLiveUpdates';
 import { queryKeys } from '../api/queries';
 
 vi.mock('@duovita/api-client', async (importOriginal) => {
@@ -39,9 +39,18 @@ function Probe({ worldId }: { worldId: string | undefined }) {
   return null;
 }
 
+function ChapterProbe({ chapterId, version }: { chapterId: string; version: number }) {
+  useChapterLiveUpdates(chapterId, version);
+  return null;
+}
+
 describe('useWorldLiveUpdates', () => {
   afterEach(() => {
     vi.clearAllMocks();
+  });
+
+  it('subscribes to chapter invalidation events', () => {
+    expect(WORLD_EVENT_NAMES).toContain('chapterChanged');
   });
 
   it('invalidates the world and purchase caches on a hub event', async () => {
@@ -93,18 +102,39 @@ describe('useWorldLiveUpdates', () => {
     expect(invalidate).not.toHaveBeenCalled();
   });
 
-  it('reports connection status changes', async () => {
+  it('refetches chapter authority once and ignores stale live versions', async () => {
     installHubMock();
     const queryClient = new QueryClient();
+    const refetch = vi.spyOn(queryClient, 'refetchQueries');
     render(
       <QueryClientProvider client={queryClient}>
-        <Probe worldId="demo-world-1" />
+        <ChapterProbe chapterId="first-home-alice-bob" version={5} />
+      </QueryClientProvider>
+    );
+
+    await act(async () => {
+      eventHandler?.({ type: 'worldUpdated', worldId: 'first-home-alice-bob', version: 4, occurredAtUtc: '2026-01-01T10:05:00Z' });
+      eventHandler?.({ type: 'worldUpdated', worldId: 'first-home-alice-bob', version: 6, occurredAtUtc: '2026-01-01T10:06:00Z' });
+      eventHandler?.({ type: 'worldUpdated', worldId: 'first-home-alice-bob', version: 6, occurredAtUtc: '2026-01-01T10:06:01Z' });
+    });
+
+    expect(refetch).toHaveBeenCalledTimes(1);
+    expect(refetch).toHaveBeenCalledWith({ queryKey: queryKeys.chapter('first-home-alice-bob') });
+  });
+
+  it('refetches chapter authority when the live connection becomes usable', async () => {
+    installHubMock();
+    const queryClient = new QueryClient();
+    const refetch = vi.spyOn(queryClient, 'refetchQueries');
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ChapterProbe chapterId="first-home-alice-bob" version={5} />
       </QueryClientProvider>
     );
 
     await act(async () => {
       statusHandler?.('connected');
     });
-    expect(statusHandler).not.toBeNull();
+    expect(refetch).toHaveBeenCalledWith({ queryKey: queryKeys.chapter('first-home-alice-bob') });
   });
 });

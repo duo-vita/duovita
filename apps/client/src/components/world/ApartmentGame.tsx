@@ -17,7 +17,12 @@ function prefersReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }
 
-export function ApartmentGame() {
+interface ApartmentGameProps {
+  readonly mode?: 'world' | 'chapter';
+  readonly chapterInventory?: readonly string[];
+}
+
+export function ApartmentGame({ mode = 'world', chapterInventory = [] }: ApartmentGameProps) {
   const { t } = useTranslation();
   const tasks = useGameStore((state) => state.tasks);
   const completedCount = useGameStore((state) => state.completedCount);
@@ -36,15 +41,37 @@ export function ApartmentGame() {
       onPetMoved: (x, y) => setPetPosition({ x, y }),
       onReady: () => setStatus('ready'),
       onError: () => setStatus('error'),
-      reducedMotion
+      reducedMotion,
+      mode,
+      chapterInventory
     }),
-    [t, completeTask, setPetPosition, setStatus, reducedMotion]
+    [t, completeTask, setPetPosition, setStatus, reducedMotion, mode, chapterInventory]
   );
 
   const { containerRef, apiRef } = useApartmentGame(bridge);
 
   function move(direction: Direction): void {
     apiRef.current?.move(direction);
+  }
+
+  if (mode === 'chapter') {
+    return (
+      <div className="relative aspect-video w-full">
+        <div
+          ref={containerRef}
+          role="img"
+          aria-label={t('chapter.room.sceneLabel')}
+          className="absolute inset-0 overflow-hidden bg-[#1d1813]"
+        />
+        {status === 'error' ? (
+          <div className="absolute inset-0 flex items-center justify-center p-4">
+            <Alert tone="danger">
+              <AlertTitle>{t('chapter.room.sceneUnavailable')}</AlertTitle>
+            </Alert>
+          </div>
+        ) : null}
+      </div>
+    );
   }
 
   return (

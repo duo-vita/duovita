@@ -24,7 +24,7 @@ public sealed record IdempotencyRecord(
     int StatusCode,
     DateTimeOffset CreatedAtUtc);
 
-/// <summary>Atomic world change: aggregate version, purchase row, outbox event and idempotency entry.</summary>
+/// <summary>Atomic world change: aggregate version, chapter children, purchase history, outbox event and idempotency.</summary>
 public sealed record WorldCommit(
     World World,
     long ExpectedVersion,

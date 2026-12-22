@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "duovita:first-home:scenario:v1",
+  "type": "object",
+  "required": ["scenarioId", "version", "title", "goal", "narrator", "startingBalance", "currency", "maxWishes", "proposal", "items", "reserve", "reasonCodes"],
+  "additionalProperties": false,
+  "properties": {
+    "scenarioId": { "const": "first-home" },
+    "version": { "const": 1 },
+    "title": { "$ref": "#/$defs/localized" },
+    "goal": { "$ref": "#/$defs/localized" },
+    "narrator": {
+      "type": "object",
+      "required": ["arrival", "completion"],
+      "additionalProperties": false,
+      "properties": { "arrival": { "$ref": "#/$defs/localized" }, "completion": { "$ref": "#/$defs/localized" } }
+    },
+    "startingBalance": { "const": 1000 },
+    "currency": { "const": "DV" },
+    "maxWishes": { "const": 2 },
+    "proposal": {
+      "type": "object",
+      "required": ["maxPending", "quantity", "expires"],
+      "additionalProperties": false,
+      "properties": { "maxPending": { "const": 1 }, "quantity": { "const": 1 }, "expires": { "const": false } }
+    },
+    "items": {
+      "type": "array",
+      "minItems": 5,
+      "maxItems": 5,
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/item" }
+    },
+    "reserve": { "$ref": "#/$defs/reserve" },
+    "reasonCodes": {
+      "type": "array",
+      "items": { "enum": ["comfort", "fun-together", "practical", "i-like-it", "save-for-later"] },
+      "minItems": 5,
+      "maxItems": 5,
+      "uniqueItems": true
+    }
+  },
+  "$defs": {
+    "localized": {
+      "type": "object",
+      "required": ["ru", "en"],
+      "additionalProperties": false,
+      "properties": { "ru": { "type": "string", "minLength": 1 }, "en": { "type": "string", "minLength": 1 } }
+    },
+    "item": {
+      "type": "object",
+      "required": ["itemId", "price", "name", "description", "scenePosition", "ordering"],
+      "additionalProperties": false,
+      "properties": {
+        "itemId": { "enum": ["bed", "sofa", "table-kitchen", "game-console", "weekend-trip"] },
+        "price": { "type": "integer", "minimum": 1 },
+        "name": { "$ref": "#/$defs/localized" },
+        "description": { "$ref": "#/$defs/localized" },
+        "scenePosition": { "type": "string", "minLength": 1 },
+        "ordering": { "type": "integer", "minimum": 1, "maximum": 5 }
+      }
+    },
+    "reserve": {
+      "type": "object",
+      "required": ["itemId", "price", "name", "description", "ordering"],
+      "additionalProperties": false,
+      "properties": {
+        "itemId": { "const": "reserve" },
+        "price": { "const": 0 },
+        "name": { "$ref": "#/$defs/localized" },
+        "description": { "$ref": "#/$defs/localized" },
+        "ordering": { "const": 6 }
+      }
+    }
+  }
+}

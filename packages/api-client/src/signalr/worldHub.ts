@@ -12,7 +12,7 @@ export type WorldEventHandler = (event: SignalRWorldEvent) => void;
 export type StatusHandler = (status: WorldHubStatus) => void;
 
 export const WORLD_HUB_PATH = '/hubs/worlds';
-export const WORLD_EVENT_NAMES = ['purchaseProposed', 'purchaseConfirmed', 'worldUpdated'] as const;
+export const WORLD_EVENT_NAMES = ['purchaseProposed', 'purchaseConfirmed', 'worldUpdated', 'chapterChanged'] as const;
 
 export interface WorldHubOptions {
   /** Defaults to `/hubs/worlds` from the approved contract. */
