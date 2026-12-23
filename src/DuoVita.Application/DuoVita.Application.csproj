@@ -4,12 +4,14 @@
 	<AssemblyName>DuoVita.Application</AssemblyName>
 	<Description>Use cases, ports, authorization and validation. No infrastructure or Orleans dependency.</Description>
   </PropertyGroup>
-  <ItemGroup>
+		<ItemGroup>
 	<ProjectReference Include="..\DuoVita.Domain\DuoVita.Domain.csproj" />
 	<ProjectReference Include="..\DuoVita.Contracts\DuoVita.Contracts.csproj" />
 	<PackageReference Include="FluentValidation" />
 	<PackageReference Include="FluentValidation.DependencyInjectionExtensions" />
 	<PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
 	<PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" />
-  </ItemGroup>
+	<!-- #53: IANA zones and DST-correct quiet-hour math (FR-205). -->
+	<PackageReference Include="NodaTime" />
+	</ItemGroup>
 </Project>

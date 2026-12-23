@@ -28,6 +28,7 @@ public static class ChapterEventTypes
     public const string ChapterCompleted = "chapterCompleted";
     public const string ChapterEnded = "chapterEnded";
     public const string ChapterChanged = "chapterChanged";
+    public const string ChapterMessagePosted = "chapterMessagePosted";
 
     public static readonly IReadOnlyList<string> Durable =
     [
@@ -51,10 +52,17 @@ public static class ChapterEventTypes
 /// <summary>Canonical event vocabulary serialized by SignalRWorldEvent.</summary>
 public static class SignalRWorldEventTypes
 {
+    public const string ProgressionChanged = "progressionChanged";
+
+    public const string ProgressionReminderDelivered = "progressionReminderDelivered";
+
     public static readonly IReadOnlyList<string> All =
     [
         .. WorldEventTypes.All,
         ChapterEventTypes.ChapterChanged,
+        ChapterEventTypes.ChapterMessagePosted,
+        ProgressionChanged,
+        ProgressionReminderDelivered,
     ];
 }
 
@@ -283,4 +291,82 @@ public static class ChapterActionNames
     public const string AgreeFinish = "agree-finish";
     public const string WithdrawFinish = "withdraw-finish";
     public const string Exit = "exit";
+    public const string Block = "block";
 }
+
+/// <summary>
+/// Feature #52 pair-scoped text communication. Messages are text-only, at most 600 characters and
+/// scoped to exactly the two active, consenting participants of one chapter.
+/// </summary>
+public sealed record SendChapterMessageRequest(string Body);
+
+public sealed record ChapterMessageView(
+    Guid MessageId,
+    string ChapterId,
+    long Seq,
+    string SenderUserName,
+    string SenderParticipantId,
+    string Body,
+    DateTimeOffset CreatedAtUtc);
+
+/// <summary>Server-authoritative history page ordered by seq; clients never own history.</summary>
+public sealed record ChapterMessagesView(
+    string ChapterId,
+    long LatestSeq,
+    IReadOnlyList<ChapterMessageView> Messages);
+
+/// <summary>Approved neutral reason codes for participant reports (server-validated enum).</summary>
+public static class ChapterReportReasons
+{
+    public const string Harassment = "harassment";
+    public const string SexualContent = "sexual-content";
+    public const string ViolenceThreat = "violence-threat";
+    public const string Doxxing = "doxxing";
+    public const string Spam = "spam";
+    public const string Other = "other";
+
+    public static readonly IReadOnlyList<string> All =
+        [Harassment, SexualContent, ViolenceThreat, Doxxing, Spam, Other];
+}
+
+public sealed record FileChapterReportRequest(
+    string ReasonCode,
+    IReadOnlyList<Guid>? MessageIds);
+
+/// <summary>Participant-visible report acknowledgement: submission state only (FR-112).</summary>
+public sealed record ChapterReportAckView(
+    Guid ReportId,
+    string Status,
+    DateTimeOffset CreatedAtUtc);
+
+public sealed record ResolveChapterReportRequest(string DecisionNote);
+
+/// <summary>
+/// Admin moderation view. Evidence is message ids, reason, reporter and timestamps only; message
+/// content is delivered solely through the audited evidence endpoint.
+/// </summary>
+public sealed record AdminChapterReportView(
+    Guid ReportId,
+    string ChapterId,
+    string ReporterUserName,
+    string ReporterParticipantId,
+    string ReasonCode,
+    IReadOnlyList<Guid> MessageIds,
+    string Status,
+    string? DecisionNote,
+    DateTimeOffset CreatedAtUtc,
+    DateTimeOffset? ResolvedAtUtc,
+    bool ContentRetained);
+
+/// <summary>Audited evidence surface for one report. Message content appears here and nowhere else.</summary>
+public sealed record AdminReportEvidenceView(
+    Guid ReportId,
+    string ChapterId,
+    string ReasonCode,
+    string Status,
+    string ReporterUserName,
+    DateTimeOffset CreatedAtUtc,
+    DateTimeOffset? ResolvedAtUtc,
+    IReadOnlyList<Guid> ReferencedMessageIds,
+    IReadOnlyList<ChapterMessageView> Messages,
+    bool ContentRemoved);

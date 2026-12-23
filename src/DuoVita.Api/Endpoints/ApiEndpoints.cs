@@ -20,6 +20,7 @@ public static class ApiEndpoints
         MapWorlds(api);
         api.MapPairInvitationEndpoints();
         api.MapChapterEndpoints();
+        api.MapProgressionEndpoints();
         MapAdmin(api);
 
         return app;
@@ -202,6 +203,29 @@ public static class ApiEndpoints
 
     private static void MapAdmin(RouteGroupBuilder api)
     {
+        // #54 (FR-306/308): aggregate pilot report. Counts and distributions per event per day
+        // only; cohorts below the configured minimum are withheld; never a person-level row.
+        api.MapGet("/admin/pilot-report", async (
+            [FromQuery] DateOnly? fromDay,
+            [FromQuery] DateOnly? toDay,
+            PilotReportService pilotReport,
+            HttpContext httpContext,
+            CancellationToken cancellationToken) =>
+        {
+            var report = await pilotReport.GetReportAsync(
+                fromDay,
+                toDay,
+                SessionContextFactory.Create(httpContext),
+                cancellationToken);
+            return Results.Json(report);
+        })
+        .RequireAuthorization("Admin")
+        .WithTags("admin")
+        .Produces<PilotReportView>(StatusCodes.Status200OK)
+        .Produces<ProblemDetails>(StatusCodes.Status400BadRequest)
+        .Produces<ProblemDetails>(StatusCodes.Status401Unauthorized)
+        .Produces<ProblemDetails>(StatusCodes.Status403Forbidden);
+
         api.MapGet("/admin/worlds", async (
             AdminService adminService,
             HttpContext httpContext,
@@ -217,5 +241,68 @@ public static class ApiEndpoints
         .Produces<IReadOnlyList<AdminWorldView>>(StatusCodes.Status200OK)
         .Produces<ProblemDetails>(StatusCodes.Status401Unauthorized)
         .Produces<ProblemDetails>(StatusCodes.Status403Forbidden);
+
+        api.MapGet("/admin/reports", async (
+            [FromQuery] string? status,
+            [FromQuery] int? take,
+            AdminModerationService moderation,
+            HttpContext httpContext,
+            CancellationToken cancellationToken) =>
+        {
+            var reports = await moderation.ListReportsAsync(
+                status,
+                take ?? 50,
+                SessionContextFactory.Create(httpContext),
+                cancellationToken);
+            return Results.Json(reports);
+        })
+        .RequireAuthorization("Admin")
+        .WithTags("admin")
+        .Produces<IReadOnlyList<AdminChapterReportView>>(StatusCodes.Status200OK)
+        .Produces<ProblemDetails>(StatusCodes.Status401Unauthorized)
+        .Produces<ProblemDetails>(StatusCodes.Status403Forbidden);
+
+        // Evidence access is the audited surface: the handler records an operator audit entry for
+        // every call (FR-110). Message content appears here and nowhere else in the API.
+        api.MapGet("/admin/reports/{reportId:guid}/evidence", async (
+            Guid reportId,
+            AdminModerationService moderation,
+            HttpContext httpContext,
+            CancellationToken cancellationToken) =>
+        {
+            var evidence = await moderation.OpenEvidenceAsync(
+                reportId,
+                SessionContextFactory.Create(httpContext),
+                cancellationToken);
+            return Results.Json(evidence);
+        })
+        .RequireAuthorization("Admin")
+        .WithTags("admin")
+        .Produces<AdminReportEvidenceView>(StatusCodes.Status200OK)
+        .Produces<ProblemDetails>(StatusCodes.Status401Unauthorized)
+        .Produces<ProblemDetails>(StatusCodes.Status403Forbidden)
+        .Produces<ProblemDetails>(StatusCodes.Status404NotFound);
+
+        api.MapPost("/admin/reports/{reportId:guid}/resolve", async (
+            Guid reportId,
+            [FromBody] ResolveChapterReportRequest request,
+            AdminModerationService moderation,
+            HttpContext httpContext,
+            CancellationToken cancellationToken) =>
+        {
+            var report = await moderation.ResolveAsync(
+                reportId,
+                request.DecisionNote,
+                SessionContextFactory.Create(httpContext),
+                cancellationToken);
+            return Results.Json(report);
+        })
+        .RequireAuthorization("Admin")
+        .WithTags("admin")
+        .Produces<AdminChapterReportView>(StatusCodes.Status200OK)
+        .Produces<ProblemDetails>(StatusCodes.Status400BadRequest)
+        .Produces<ProblemDetails>(StatusCodes.Status401Unauthorized)
+        .Produces<ProblemDetails>(StatusCodes.Status403Forbidden)
+        .Produces<ProblemDetails>(StatusCodes.Status404NotFound);
     }
 }

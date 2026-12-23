@@ -1,6 +1,10 @@
 <Project>
   <PropertyGroup>
 	<ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+	<!-- Issue #47 strategy: central transitive pinning (not NuGet lock files). Every transitive
+			 dependency that has a central version is pinned to it; a partially bumped graph (the #45
+			 EF Core Relational split) now fails restore with NU1109 instead of unifying silently. -->
+	<CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
   <ItemGroup>
 	<!-- Orleans (pinned official stable 10.4.2; SQL scripts fetched from tag v10.4.2) -->
@@ -57,6 +61,9 @@
 
 	<!-- AI scenario schema validation -->
 	<PackageVersion Include="JsonSchema.Net" Version="9.7.3" />
+
+	<!-- #53: IANA time zones and DST-correct quiet-hour math (UTC-stored deadlines) -->
+	<PackageVersion Include="NodaTime" Version="3.2.2" />
 
 	<!-- Tests -->
 	<PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />

@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import type { ChapterView } from '@duovita/api-client';
 import { Badge, Button, Card, CardDescription, CardTitle } from '@duovita/ui';
 import { ChapterRoom } from '../components/chapter/ChapterRoom';
+import { CompletionFeedback } from '../components/chapter/CompletionFeedback';
 import { localizeText, type ChapterLocale } from '../components/chapter/types';
 import { ApartmentGame } from '../components/world/ApartmentGame';
 
@@ -16,7 +17,6 @@ export function ChapterCompletePage({ chapter, locale }: ChapterCompletePageProp
 	const { t } = useTranslation();
 	const navigate = useNavigate();
 	const headingRef = useRef<HTMLHeadingElement>(null);
-	const [feedback, setFeedback] = useState<'again' | 'not-now' | 'skip' | null>(null);
 	const inventoryIds = chapter.inventory.map((item) => item.itemId);
 	const inventory = chapter.inventory.map((item) => {
 		const catalogItem = chapter.catalog.find((entry) => entry.itemId === item.itemId);
@@ -66,21 +66,7 @@ export function ChapterCompletePage({ chapter, locale }: ChapterCompletePageProp
 			</Card>
 
 			<Card>
-				<CardTitle>{t('chapter.complete.feedbackTitle')}</CardTitle>
-				<CardDescription>{t('chapter.complete.feedbackBody')}</CardDescription>
-				<div className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-					{(['again', 'not-now', 'skip'] as const).map((choice) => (
-						<Button
-							key={choice}
-							variant={feedback === choice ? 'primary' : 'secondary'}
-							aria-pressed={feedback === choice}
-							onClick={() => setFeedback(choice)}
-						>
-							{t(`chapter.complete.feedback.${choice}`)}
-						</Button>
-					))}
-				</div>
-				{feedback ? <p className="mt-3 text-xs text-(--color-ink-muted)" role="status">{t('chapter.complete.feedbackPrivate')}</p> : null}
+				<CompletionFeedback chapterId={chapter.chapterId} />
 			</Card>
 		</div>
 	);

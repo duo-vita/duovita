@@ -32,3 +32,18 @@ public sealed class ProposePurchaseRequestValidator : AbstractValidator<ProposeP
 public sealed class ConfirmPurchaseRequestValidator : AbstractValidator<ConfirmPurchaseRequest>
 {
 }
+
+public sealed class SaveReminderSettingsRequestValidator : AbstractValidator<SaveReminderSettingsRequest>
+{
+    public SaveReminderSettingsRequestValidator()
+    {
+        RuleFor(request => request.IanaTimeZone)
+            .MaximumLength(64).WithMessage("ianaTimeZone cannot exceed 64 characters.");
+
+        RuleFor(request => request.QuietStart)
+            .MaximumLength(8).WithMessage("quietStart cannot exceed 8 characters.");
+
+        RuleFor(request => request.QuietEnd)
+            .MaximumLength(8).WithMessage("quietEnd cannot exceed 8 characters.");
+    }
+}

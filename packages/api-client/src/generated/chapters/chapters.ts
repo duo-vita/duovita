@@ -26,14 +26,22 @@ import type {
 
 import type {
   BadRequestResponse,
+  ChapterFeedbackAckView,
+  ChapterMessageView,
+  ChapterMessagesView,
   ChapterMutationView,
+  ChapterReportAckView,
   ChapterVersionRequest,
   ChapterView,
   ConflictResponse,
+  FileChapterReportRequest,
   ForbiddenResponse,
+  GetApiChaptersChapterIdMessagesParams,
   NotFoundResponse,
   PayloadTooLargeResponse,
   ProposeChapterPurchaseRequest,
+  SendChapterMessageRequest,
+  SubmitChapterFeedbackRequest,
   SubmitChapterWishesRequest,
   UnauthorizedResponse
 } from '../model';
@@ -1442,4 +1450,590 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
         TContext
       > => {
       return useMutation(getPostApiChaptersChapterIdExitMutationOptions(options), queryClient);
+    }
+    export type postApiChaptersChapterIdBlockResponse200 = {
+  data: ChapterMutationView
+  status: 200
+}
+
+export type postApiChaptersChapterIdBlockResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type postApiChaptersChapterIdBlockResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type postApiChaptersChapterIdBlockResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type postApiChaptersChapterIdBlockResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type postApiChaptersChapterIdBlockResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type postApiChaptersChapterIdBlockResponse413 = {
+  data: PayloadTooLargeResponse
+  status: 413
+}
+
+export type postApiChaptersChapterIdBlockResponseSuccess = (postApiChaptersChapterIdBlockResponse200) & {
+  headers: Headers;
+};
+export type postApiChaptersChapterIdBlockResponseError = (postApiChaptersChapterIdBlockResponse400 | postApiChaptersChapterIdBlockResponse401 | postApiChaptersChapterIdBlockResponse403 | postApiChaptersChapterIdBlockResponse404 | postApiChaptersChapterIdBlockResponse409 | postApiChaptersChapterIdBlockResponse413) & {
+  headers: Headers;
+};
+
+export type postApiChaptersChapterIdBlockResponse = (postApiChaptersChapterIdBlockResponseSuccess | postApiChaptersChapterIdBlockResponseError)
+
+export const getPostApiChaptersChapterIdBlockUrl = (chapterId: string,) => {
+
+
+
+
+  return `/api/chapters/${chapterId}/block`
+}
+
+export const postApiChaptersChapterIdBlock = async (chapterId: string,
+    chapterVersionRequest: ChapterVersionRequest, options?: Parameters<typeof request>[1]): Promise<postApiChaptersChapterIdBlockResponse> => {
+
+  return request<postApiChaptersChapterIdBlockResponse>(getPostApiChaptersChapterIdBlockUrl(chapterId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(chapterVersionRequest)
+  }
+);}
+
+
+
+
+
+export const getPostApiChaptersChapterIdBlockMutationKey = () => ['postApiChaptersChapterIdBlock'] as const;
+
+export const getPostApiChaptersChapterIdBlockMutationOptions = <TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse | PayloadTooLargeResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postApiChaptersChapterIdBlock>>, TError,PostApiChaptersChapterIdBlockMutationVariables, TContext>, request?: SecondParameter<typeof request>}
+): UseMutationOptions<Awaited<ReturnType<typeof postApiChaptersChapterIdBlock>>, TError,PostApiChaptersChapterIdBlockMutationVariables, TContext> => {
+
+const mutationKey = getPostApiChaptersChapterIdBlockMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof postApiChaptersChapterIdBlock>>, PostApiChaptersChapterIdBlockMutationVariables> = (props) => {
+          const {chapterId,data} = props ?? {};
+
+          return  postApiChaptersChapterIdBlock(chapterId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PostApiChaptersChapterIdBlockMutationResult = NonNullable<Awaited<ReturnType<typeof postApiChaptersChapterIdBlock>>>
+    export type PostApiChaptersChapterIdBlockMutationBody = ChapterVersionRequest
+    export type PostApiChaptersChapterIdBlockMutationError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse | PayloadTooLargeResponse
+    export type PostApiChaptersChapterIdBlockMutationVariables = {chapterId: string;data: ChapterVersionRequest}
+
+    export const usePostApiChaptersChapterIdBlock = <TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse | PayloadTooLargeResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postApiChaptersChapterIdBlock>>, TError,PostApiChaptersChapterIdBlockMutationVariables, TContext>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof postApiChaptersChapterIdBlock>>,
+        TError,
+        PostApiChaptersChapterIdBlockMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPostApiChaptersChapterIdBlockMutationOptions(options), queryClient);
+    }
+    export type postApiChaptersChapterIdMessagesResponse201 = {
+  data: ChapterMessageView
+  status: 201
+}
+
+export type postApiChaptersChapterIdMessagesResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type postApiChaptersChapterIdMessagesResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type postApiChaptersChapterIdMessagesResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type postApiChaptersChapterIdMessagesResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type postApiChaptersChapterIdMessagesResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type postApiChaptersChapterIdMessagesResponse413 = {
+  data: PayloadTooLargeResponse
+  status: 413
+}
+
+export type postApiChaptersChapterIdMessagesResponseSuccess = (postApiChaptersChapterIdMessagesResponse201) & {
+  headers: Headers;
+};
+export type postApiChaptersChapterIdMessagesResponseError = (postApiChaptersChapterIdMessagesResponse400 | postApiChaptersChapterIdMessagesResponse401 | postApiChaptersChapterIdMessagesResponse403 | postApiChaptersChapterIdMessagesResponse404 | postApiChaptersChapterIdMessagesResponse409 | postApiChaptersChapterIdMessagesResponse413) & {
+  headers: Headers;
+};
+
+export type postApiChaptersChapterIdMessagesResponse = (postApiChaptersChapterIdMessagesResponseSuccess | postApiChaptersChapterIdMessagesResponseError)
+
+export const getPostApiChaptersChapterIdMessagesUrl = (chapterId: string,) => {
+
+
+
+
+  return `/api/chapters/${chapterId}/messages`
+}
+
+export const postApiChaptersChapterIdMessages = async (chapterId: string,
+    sendChapterMessageRequest: SendChapterMessageRequest, options?: Parameters<typeof request>[1]): Promise<postApiChaptersChapterIdMessagesResponse> => {
+
+  return request<postApiChaptersChapterIdMessagesResponse>(getPostApiChaptersChapterIdMessagesUrl(chapterId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(sendChapterMessageRequest)
+  }
+);}
+
+
+
+
+
+export const getPostApiChaptersChapterIdMessagesMutationKey = () => ['postApiChaptersChapterIdMessages'] as const;
+
+export const getPostApiChaptersChapterIdMessagesMutationOptions = <TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse | PayloadTooLargeResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postApiChaptersChapterIdMessages>>, TError,PostApiChaptersChapterIdMessagesMutationVariables, TContext>, request?: SecondParameter<typeof request>}
+): UseMutationOptions<Awaited<ReturnType<typeof postApiChaptersChapterIdMessages>>, TError,PostApiChaptersChapterIdMessagesMutationVariables, TContext> => {
+
+const mutationKey = getPostApiChaptersChapterIdMessagesMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof postApiChaptersChapterIdMessages>>, PostApiChaptersChapterIdMessagesMutationVariables> = (props) => {
+          const {chapterId,data} = props ?? {};
+
+          return  postApiChaptersChapterIdMessages(chapterId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PostApiChaptersChapterIdMessagesMutationResult = NonNullable<Awaited<ReturnType<typeof postApiChaptersChapterIdMessages>>>
+    export type PostApiChaptersChapterIdMessagesMutationBody = SendChapterMessageRequest
+    export type PostApiChaptersChapterIdMessagesMutationError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse | PayloadTooLargeResponse
+    export type PostApiChaptersChapterIdMessagesMutationVariables = {chapterId: string;data: SendChapterMessageRequest}
+
+    export const usePostApiChaptersChapterIdMessages = <TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse | PayloadTooLargeResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postApiChaptersChapterIdMessages>>, TError,PostApiChaptersChapterIdMessagesMutationVariables, TContext>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof postApiChaptersChapterIdMessages>>,
+        TError,
+        PostApiChaptersChapterIdMessagesMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPostApiChaptersChapterIdMessagesMutationOptions(options), queryClient);
+    }
+    export type getApiChaptersChapterIdMessagesResponse200 = {
+  data: ChapterMessagesView
+  status: 200
+}
+
+export type getApiChaptersChapterIdMessagesResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getApiChaptersChapterIdMessagesResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getApiChaptersChapterIdMessagesResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type getApiChaptersChapterIdMessagesResponseSuccess = (getApiChaptersChapterIdMessagesResponse200) & {
+  headers: Headers;
+};
+export type getApiChaptersChapterIdMessagesResponseError = (getApiChaptersChapterIdMessagesResponse401 | getApiChaptersChapterIdMessagesResponse403 | getApiChaptersChapterIdMessagesResponse404) & {
+  headers: Headers;
+};
+
+export type getApiChaptersChapterIdMessagesResponse = (getApiChaptersChapterIdMessagesResponseSuccess | getApiChaptersChapterIdMessagesResponseError)
+
+export const getGetApiChaptersChapterIdMessagesUrl = (chapterId: string,
+    params?: GetApiChaptersChapterIdMessagesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/chapters/${chapterId}/messages?${stringifiedParams}` : `/api/chapters/${chapterId}/messages`
+}
+
+export const getApiChaptersChapterIdMessages = async (chapterId: string,
+    params?: GetApiChaptersChapterIdMessagesParams, options?: Parameters<typeof request>[1]): Promise<getApiChaptersChapterIdMessagesResponse> => {
+
+  return request<getApiChaptersChapterIdMessagesResponse>(getGetApiChaptersChapterIdMessagesUrl(chapterId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetApiChaptersChapterIdMessagesQueryKey = (chapterId: string,
+    params?: GetApiChaptersChapterIdMessagesParams,) => {
+    const queryKey = [
+    `/api/chapters/${chapterId}/messages`, ...(params ? [params] : [])
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getApiChaptersChapterIdMessages>>, UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>;
+    }
+
+
+export const getGetApiChaptersChapterIdMessagesQueryOptions = <TData = Awaited<ReturnType<typeof getApiChaptersChapterIdMessages>>, TError = UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>(chapterId: string,
+    params?: GetApiChaptersChapterIdMessagesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiChaptersChapterIdMessages>>, TError, TData>>, request?: SecondParameter<typeof request>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetApiChaptersChapterIdMessagesQueryKey(chapterId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getApiChaptersChapterIdMessages>>> = ({ signal }) => getApiChaptersChapterIdMessages(chapterId,params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: chapterId !== null && chapterId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getApiChaptersChapterIdMessages>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getApiChaptersChapterIdMessages>>, TError> }
+}
+
+export type GetApiChaptersChapterIdMessagesQueryResult = NonNullable<Awaited<ReturnType<typeof getApiChaptersChapterIdMessages>>>
+export type GetApiChaptersChapterIdMessagesQueryError = UnauthorizedResponse | ForbiddenResponse | NotFoundResponse
+
+
+export function useGetApiChaptersChapterIdMessages<TData = Awaited<ReturnType<typeof getApiChaptersChapterIdMessages>>, TError = UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>(
+ chapterId: string,
+    params: undefined |  GetApiChaptersChapterIdMessagesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiChaptersChapterIdMessages>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getApiChaptersChapterIdMessages>>,
+          TError,
+          Awaited<ReturnType<typeof getApiChaptersChapterIdMessages>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getApiChaptersChapterIdMessages>>, TError> }
+export function useGetApiChaptersChapterIdMessages<TData = Awaited<ReturnType<typeof getApiChaptersChapterIdMessages>>, TError = UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>(
+ chapterId: string,
+    params?: GetApiChaptersChapterIdMessagesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiChaptersChapterIdMessages>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getApiChaptersChapterIdMessages>>,
+          TError,
+          Awaited<ReturnType<typeof getApiChaptersChapterIdMessages>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getApiChaptersChapterIdMessages>>, TError> }
+export function useGetApiChaptersChapterIdMessages<TData = Awaited<ReturnType<typeof getApiChaptersChapterIdMessages>>, TError = UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>(
+ chapterId: string,
+    params?: GetApiChaptersChapterIdMessagesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiChaptersChapterIdMessages>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getApiChaptersChapterIdMessages>>, TError> }
+export function useGetApiChaptersChapterIdMessages<TData = Awaited<ReturnType<typeof getApiChaptersChapterIdMessages>>, TError = UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>(
+ chapterId: string,
+    params?: GetApiChaptersChapterIdMessagesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiChaptersChapterIdMessages>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getApiChaptersChapterIdMessages>>, TError> } {
+
+  const queryOptions = getGetApiChaptersChapterIdMessagesQueryOptions(chapterId,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getApiChaptersChapterIdMessages>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type postApiChaptersChapterIdReportsResponse201 = {
+  data: ChapterReportAckView
+  status: 201
+}
+
+export type postApiChaptersChapterIdReportsResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type postApiChaptersChapterIdReportsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type postApiChaptersChapterIdReportsResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type postApiChaptersChapterIdReportsResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type postApiChaptersChapterIdReportsResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type postApiChaptersChapterIdReportsResponse413 = {
+  data: PayloadTooLargeResponse
+  status: 413
+}
+
+export type postApiChaptersChapterIdReportsResponseSuccess = (postApiChaptersChapterIdReportsResponse201) & {
+  headers: Headers;
+};
+export type postApiChaptersChapterIdReportsResponseError = (postApiChaptersChapterIdReportsResponse400 | postApiChaptersChapterIdReportsResponse401 | postApiChaptersChapterIdReportsResponse403 | postApiChaptersChapterIdReportsResponse404 | postApiChaptersChapterIdReportsResponse409 | postApiChaptersChapterIdReportsResponse413) & {
+  headers: Headers;
+};
+
+export type postApiChaptersChapterIdReportsResponse = (postApiChaptersChapterIdReportsResponseSuccess | postApiChaptersChapterIdReportsResponseError)
+
+export const getPostApiChaptersChapterIdReportsUrl = (chapterId: string,) => {
+
+
+
+
+  return `/api/chapters/${chapterId}/reports`
+}
+
+export const postApiChaptersChapterIdReports = async (chapterId: string,
+    fileChapterReportRequest: FileChapterReportRequest, options?: Parameters<typeof request>[1]): Promise<postApiChaptersChapterIdReportsResponse> => {
+
+  return request<postApiChaptersChapterIdReportsResponse>(getPostApiChaptersChapterIdReportsUrl(chapterId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(fileChapterReportRequest)
+  }
+);}
+
+
+
+
+
+export const getPostApiChaptersChapterIdReportsMutationKey = () => ['postApiChaptersChapterIdReports'] as const;
+
+export const getPostApiChaptersChapterIdReportsMutationOptions = <TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse | PayloadTooLargeResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postApiChaptersChapterIdReports>>, TError,PostApiChaptersChapterIdReportsMutationVariables, TContext>, request?: SecondParameter<typeof request>}
+): UseMutationOptions<Awaited<ReturnType<typeof postApiChaptersChapterIdReports>>, TError,PostApiChaptersChapterIdReportsMutationVariables, TContext> => {
+
+const mutationKey = getPostApiChaptersChapterIdReportsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof postApiChaptersChapterIdReports>>, PostApiChaptersChapterIdReportsMutationVariables> = (props) => {
+          const {chapterId,data} = props ?? {};
+
+          return  postApiChaptersChapterIdReports(chapterId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PostApiChaptersChapterIdReportsMutationResult = NonNullable<Awaited<ReturnType<typeof postApiChaptersChapterIdReports>>>
+    export type PostApiChaptersChapterIdReportsMutationBody = FileChapterReportRequest
+    export type PostApiChaptersChapterIdReportsMutationError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse | PayloadTooLargeResponse
+    export type PostApiChaptersChapterIdReportsMutationVariables = {chapterId: string;data: FileChapterReportRequest}
+
+    export const usePostApiChaptersChapterIdReports = <TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse | PayloadTooLargeResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postApiChaptersChapterIdReports>>, TError,PostApiChaptersChapterIdReportsMutationVariables, TContext>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof postApiChaptersChapterIdReports>>,
+        TError,
+        PostApiChaptersChapterIdReportsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPostApiChaptersChapterIdReportsMutationOptions(options), queryClient);
+    }
+    export type putApiChaptersChapterIdFeedbackResponse200 = {
+  data: ChapterFeedbackAckView
+  status: 200
+}
+
+export type putApiChaptersChapterIdFeedbackResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type putApiChaptersChapterIdFeedbackResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type putApiChaptersChapterIdFeedbackResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type putApiChaptersChapterIdFeedbackResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type putApiChaptersChapterIdFeedbackResponse409 = {
+  data: ConflictResponse
+  status: 409
+}
+
+export type putApiChaptersChapterIdFeedbackResponse413 = {
+  data: PayloadTooLargeResponse
+  status: 413
+}
+
+export type putApiChaptersChapterIdFeedbackResponseSuccess = (putApiChaptersChapterIdFeedbackResponse200) & {
+  headers: Headers;
+};
+export type putApiChaptersChapterIdFeedbackResponseError = (putApiChaptersChapterIdFeedbackResponse400 | putApiChaptersChapterIdFeedbackResponse401 | putApiChaptersChapterIdFeedbackResponse403 | putApiChaptersChapterIdFeedbackResponse404 | putApiChaptersChapterIdFeedbackResponse409 | putApiChaptersChapterIdFeedbackResponse413) & {
+  headers: Headers;
+};
+
+export type putApiChaptersChapterIdFeedbackResponse = (putApiChaptersChapterIdFeedbackResponseSuccess | putApiChaptersChapterIdFeedbackResponseError)
+
+export const getPutApiChaptersChapterIdFeedbackUrl = (chapterId: string,) => {
+
+
+
+
+  return `/api/chapters/${chapterId}/feedback`
+}
+
+export const putApiChaptersChapterIdFeedback = async (chapterId: string,
+    submitChapterFeedbackRequest: SubmitChapterFeedbackRequest, options?: Parameters<typeof request>[1]): Promise<putApiChaptersChapterIdFeedbackResponse> => {
+
+  return request<putApiChaptersChapterIdFeedbackResponse>(getPutApiChaptersChapterIdFeedbackUrl(chapterId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(submitChapterFeedbackRequest)
+  }
+);}
+
+
+
+
+
+export const getPutApiChaptersChapterIdFeedbackMutationKey = () => ['putApiChaptersChapterIdFeedback'] as const;
+
+export const getPutApiChaptersChapterIdFeedbackMutationOptions = <TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse | PayloadTooLargeResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof putApiChaptersChapterIdFeedback>>, TError,PutApiChaptersChapterIdFeedbackMutationVariables, TContext>, request?: SecondParameter<typeof request>}
+): UseMutationOptions<Awaited<ReturnType<typeof putApiChaptersChapterIdFeedback>>, TError,PutApiChaptersChapterIdFeedbackMutationVariables, TContext> => {
+
+const mutationKey = getPutApiChaptersChapterIdFeedbackMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof putApiChaptersChapterIdFeedback>>, PutApiChaptersChapterIdFeedbackMutationVariables> = (props) => {
+          const {chapterId,data} = props ?? {};
+
+          return  putApiChaptersChapterIdFeedback(chapterId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PutApiChaptersChapterIdFeedbackMutationResult = NonNullable<Awaited<ReturnType<typeof putApiChaptersChapterIdFeedback>>>
+    export type PutApiChaptersChapterIdFeedbackMutationBody = SubmitChapterFeedbackRequest
+    export type PutApiChaptersChapterIdFeedbackMutationError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse | PayloadTooLargeResponse
+    export type PutApiChaptersChapterIdFeedbackMutationVariables = {chapterId: string;data: SubmitChapterFeedbackRequest}
+
+    export const usePutApiChaptersChapterIdFeedback = <TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ConflictResponse | PayloadTooLargeResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof putApiChaptersChapterIdFeedback>>, TError,PutApiChaptersChapterIdFeedbackMutationVariables, TContext>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof putApiChaptersChapterIdFeedback>>,
+        TError,
+        PutApiChaptersChapterIdFeedbackMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPutApiChaptersChapterIdFeedbackMutationOptions(options), queryClient);
     }

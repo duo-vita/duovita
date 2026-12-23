@@ -6,6 +6,7 @@ import type { ChapterCatalogItemView, ChapterView } from '@duovita/api-client';
 import { Alert, AlertDescription, Button, Card, CardDescription, CardTitle } from '@duovita/ui';
 import {
 	useAgreeChapterFinish,
+	useBlockChapter,
 	useConfirmChapterProposal,
 	useDeclineChapterProposal,
 	useExitChapter,
@@ -19,6 +20,7 @@ import {
 } from '../api/mutations';
 import { Arrival } from '../components/chapter/Arrival';
 import { ChapterCatalog } from '../components/chapter/ChapterCatalog';
+import { ChapterMessagesPanel } from '../components/chapter/messages/ChapterMessagesPanel';
 import { ChapterRoom } from '../components/chapter/ChapterRoom';
 import { ChapterShell } from '../components/chapter/ChapterShell';
 import { FinishRecap } from '../components/chapter/FinishRecap';
@@ -35,6 +37,7 @@ import type {
 	WishDraft,
 	WishReason
 } from '../components/chapter/types';
+import { localizeText } from '../components/chapter/types';
 import { ErrorState } from '../components/feedback/ErrorState';
 import { LoadingBlock } from '../components/feedback/LoadingBlock';
 import { PageHeader } from '../components/layout/PageHeader';
@@ -105,6 +108,7 @@ export function FirstHomeChapterPage() {
 	const agreeFinish = useAgreeChapterFinish(chapterId);
 	const withdrawFinish = useWithdrawChapterFinish(chapterId);
 	const exit = useExitChapter(chapterId);
+	const block = useBlockChapter(chapterId);
 	const [showWishes, setShowWishes] = useState(false);
 	const [showCatalog, setShowCatalog] = useState(false);
 	const [paused, setPaused] = useState(false);
@@ -121,7 +125,8 @@ export function FirstHomeChapterPage() {
 		requestFinish,
 		agreeFinish,
 		withdrawFinish,
-		exit
+		exit,
+		block
 	];
 	const mutationError = mutations.find((mutation) => mutation.isError)?.error;
 	const isBusy = mutations.some((mutation) => mutation.isPending) || chapter.isFetching;
@@ -191,6 +196,15 @@ export function FirstHomeChapterPage() {
 	if (view.lifecycle === 'ended') return <EndedInline onHome={() => navigate('/', { replace: true })} />;
 
 	const participants = participantsFor(view, t);
+	const participantsByUserName = Object.fromEntries(
+		view.participants.map((participant) => [
+			participant.userName,
+			{
+				name: localizeText(participant.displayName, locale),
+				isSelf: participant.userName === view.self.userName
+			}
+		])
+	);
 	const ownWishSubmitted = view.self.wish?.status === 'submitted' || view.self.wish?.status === 'revealed';
 	const revealed = view.revealedWishes.length >= 2;
 	const pendingProposal = view.proposals.find((entry) => entry.status === 'pending');
@@ -422,9 +436,23 @@ export function FirstHomeChapterPage() {
 						/>
 					</div>
 				}
-				support={mutationError ? <ErrorState error={mutationError} onRetry={() => void chapter.refetch()} /> : undefined}
+				support={
+					<>
+						{mutationError ? <ErrorState error={mutationError} onRetry={() => void chapter.refetch()} /> : null}
+						<ChapterMessagesPanel
+							chapterId={chapterId}
+							locale={locale}
+							participantsByUserName={participantsByUserName}
+							chapterVersion={view.version}
+							isReadOnly={readOnly}
+							isBusy={isBusy}
+						/>
+					</>
+				}
 				focusVersion={`${view.version}-${stage}`}
 				isBusy={isBusy}
+				canBlock={can('block')}
+				onBlockConfirmed={() => can('block') && block.mutate(versionInput)}
 				onRefresh={() => void chapter.refetch()}
 				onPause={() => setPaused(true)}
 				onLeaveConfirmed={() => can('exit') && exit.mutate(versionInput, {

@@ -9,6 +9,15 @@ vi.mock('../components/world/ApartmentGame', () => ({
   ApartmentGame: () => <div aria-label="chapter scene" />
 }));
 
+const putFeedback = vi.fn();
+vi.mock('@duovita/api-client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@duovita/api-client')>();
+  return {
+    ...actual,
+    putApiChaptersChapterIdFeedback: (...args: unknown[]) => putFeedback(...args)
+  };
+});
+
 describe('ChapterCompletePage', () => {
 	it('presents a no-purchase completion as a deliberate savings-only home', async () => {
 		const state = new ChapterContractState();
@@ -19,6 +28,12 @@ describe('ChapterCompletePage', () => {
 		const chapter = state.view('alice');
 		if (!chapter) throw new Error('completed chapter fixture missing');
 
+		putFeedback.mockResolvedValue({
+			data: { chapterId: chapter.chapterId, choice: 'another_chapter', state: 'recorded', submittedAtUtc: '2026-01-02T10:00:00Z' },
+			status: 200,
+			headers: new Headers()
+		});
+
 		await renderWithProviders(<ChapterCompletePage chapter={chapter} locale="ru" />, { route: '/' });
 
 		expect(screen.getByRole('heading', { name: 'Ваш первый дом' })).toHaveFocus();
@@ -28,7 +43,8 @@ describe('ChapterCompletePage', () => {
 		const user = userEvent.setup();
 		const privateChoice = screen.getByRole('button', { name: 'Хочу ещё главу' });
 		await user.click(privateChoice);
-		expect(privateChoice).toHaveAttribute('aria-pressed', 'true');
-		expect(screen.getByText(/не сохраняется и не отправляется/)).toBeInTheDocument();
+		await screen.findByText('Спасибо, ответ записан.');
+		expect(putFeedback).toHaveBeenCalledWith('first-home-alice-bob', { choice: 'another_chapter' }, expect.anything());
 	});
 });
+

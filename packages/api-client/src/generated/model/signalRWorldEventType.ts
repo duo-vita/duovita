@@ -14,4 +14,7 @@ export const SignalRWorldEventType = {
   purchaseConfirmed: 'purchaseConfirmed',
   worldUpdated: 'worldUpdated',
   chapterChanged: 'chapterChanged',
+  chapterMessagePosted: 'chapterMessagePosted',
+  progressionChanged: 'progressionChanged',
+  progressionReminderDelivered: 'progressionReminderDelivered',
 } as const;

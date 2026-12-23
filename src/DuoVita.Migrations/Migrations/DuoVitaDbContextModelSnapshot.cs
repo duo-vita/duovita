@@ -22,6 +22,58 @@ namespace DuoVita.Migrations.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("DuoVita.Infrastructure.Persistence.ChapterFeedbackAnswerEntity", b =>
+                {
+                    b.Property<Guid>("AnswerId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ChapterId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Choice")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("IdempotencyKey")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("ParticipantRef")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("RetentionClosesAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("SubmittedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("SupersededAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("SupersededPrevious")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("AnswerId");
+
+                    b.HasIndex("ChapterId", "ParticipantRef")
+                        .IsUnique()
+                        .HasFilter("\"SupersededAtUtc\" IS NULL");
+
+                    b.HasIndex("ChapterId", "SubmittedAtUtc");
+
+                    b.HasIndex("ChapterId", "ParticipantRef", "IdempotencyKey")
+                        .IsUnique();
+
+                    b.ToTable("ChapterFeedbackAnswers");
+                });
+
             modelBuilder.Entity("DuoVita.Infrastructure.Persistence.ChapterFinishRequestEntity", b =>
                 {
                     b.Property<Guid>("FinishRequestId")
@@ -125,6 +177,108 @@ namespace DuoVita.Migrations.Migrations
                     b.ToTable("ChapterKeepsakes");
                 });
 
+            modelBuilder.Entity("DuoVita.Infrastructure.Persistence.ChapterMessageEntity", b =>
+                {
+                    b.Property<Guid>("MessageId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasMaxLength(600)
+                        .HasColumnType("character varying(600)");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("SenderParticipantId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("SenderUserName")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<long>("Seq")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("WorldId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("MessageId");
+
+                    b.HasIndex("CreatedAtUtc");
+
+                    b.HasIndex("WorldId", "Seq")
+                        .IsUnique();
+
+                    b.ToTable("ChapterMessages");
+                });
+
+            modelBuilder.Entity("DuoVita.Infrastructure.Persistence.ChapterReportEntity", b =>
+                {
+                    b.Property<Guid>("ReportId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DecisionNote")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("MessageIdsJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("ReasonCode")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("ReporterParticipantId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("ReporterUserName")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTimeOffset?>("ResolvedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ResolvedBy")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("WorldId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("ReportId");
+
+                    b.HasIndex("Status");
+
+                    b.HasIndex("ReporterUserName", "CreatedAtUtc");
+
+                    b.HasIndex("WorldId", "CreatedAtUtc");
+
+                    b.ToTable("ChapterReports");
+                });
+
             modelBuilder.Entity("DuoVita.Infrastructure.Persistence.IdempotencyEntity", b =>
                 {
                     b.Property<string>("WorldId")
@@ -160,6 +314,39 @@ namespace DuoVita.Migrations.Migrations
                     b.HasKey("WorldId", "Operation", "Key");
 
                     b.ToTable("IdempotencyKeys");
+                });
+
+            modelBuilder.Entity("DuoVita.Infrastructure.Persistence.OperatorAuditEntryEntity", b =>
+                {
+                    b.Property<Guid>("AuditEntryId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("ActorUserName")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("SubjectId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("AuditEntryId");
+
+                    b.HasIndex("CreatedAtUtc");
+
+                    b.HasIndex("SubjectId", "CreatedAtUtc");
+
+                    b.ToTable("OperatorAuditEntries");
                 });
 
             modelBuilder.Entity("DuoVita.Infrastructure.Persistence.OutboxEventEntity", b =>
@@ -207,6 +394,134 @@ namespace DuoVita.Migrations.Migrations
                     b.HasIndex("PublishedAtUtc", "OccurredAtUtc");
 
                     b.ToTable("OutboxEvents");
+                });
+
+            modelBuilder.Entity("DuoVita.Infrastructure.Persistence.PairProgressEntity", b =>
+                {
+                    b.Property<string>("PairKey")
+                        .HasMaxLength(65)
+                        .HasColumnType("character varying(65)");
+
+                    b.Property<string>("CurrentChapterId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("SequenceId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("SequenceVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("PairKey");
+
+                    b.ToTable("PairProgress");
+                });
+
+            modelBuilder.Entity("DuoVita.Infrastructure.Persistence.PairTransitionEntity", b =>
+                {
+                    b.Property<string>("TransitionKey")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("FromChapterId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("FromScenarioDefinitionId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("NextPosition")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("NextScenarioDefinitionId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("PairKey")
+                        .IsRequired()
+                        .HasMaxLength(65)
+                        .HasColumnType("character varying(65)");
+
+                    b.Property<string>("ResultState")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("SequenceId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("SequenceVersion")
+                        .HasColumnType("integer");
+
+                    b.HasKey("TransitionKey");
+
+                    b.HasIndex("PairKey", "CreatedAtUtc");
+
+                    b.ToTable("PairTransitions");
+                });
+
+            modelBuilder.Entity("DuoVita.Infrastructure.Persistence.ProductEventEntity", b =>
+                {
+                    b.Property<Guid>("EventId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ChapterId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("EventName")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("IdempotencyKey")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<DateTimeOffset>("OccurredAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly>("OccurredDayUtc")
+                        .HasColumnType("date");
+
+                    b.Property<string>("ParticipantRef")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("PayloadJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("EventId");
+
+                    b.HasIndex("ChapterId");
+
+                    b.HasIndex("IdempotencyKey")
+                        .IsUnique();
+
+                    b.HasIndex("EventName", "OccurredDayUtc");
+
+                    b.ToTable("ProductEvents");
                 });
 
             modelBuilder.Entity("DuoVita.Infrastructure.Persistence.PurchaseEntity", b =>
@@ -284,6 +599,207 @@ namespace DuoVita.Migrations.Migrations
                     b.HasIndex("WorldId", "CreatedAtUtc");
 
                     b.ToTable("Purchases");
+                });
+
+            modelBuilder.Entity("DuoVita.Infrastructure.Persistence.ReminderDeliveryEntity", b =>
+                {
+                    b.Property<Guid>("DeliveryId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ChapterId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("MessageKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("PairKey")
+                        .IsRequired()
+                        .HasMaxLength(65)
+                        .HasColumnType("character varying(65)");
+
+                    b.Property<string>("ParticipantUserName")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("PendingItemId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.HasKey("DeliveryId");
+
+                    b.HasIndex("ParticipantUserName", "CreatedAtUtc");
+
+                    b.HasIndex("ParticipantUserName", "PendingItemId", "Kind")
+                        .IsUnique();
+
+                    b.ToTable("ReminderDeliveries");
+                });
+
+            modelBuilder.Entity("DuoVita.Infrastructure.Persistence.ReminderScheduleEntity", b =>
+                {
+                    b.Property<Guid>("ScheduleId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ChapterId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("DeliveredAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("DeliveryAttempts")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("DueUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTimeOffset>("NextDueUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PairKey")
+                        .IsRequired()
+                        .HasMaxLength(65)
+                        .HasColumnType("character varying(65)");
+
+                    b.Property<string>("ParticipantUserName")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("PendingItemId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<string>("SuppressionReason")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.HasKey("ScheduleId");
+
+                    b.HasIndex("PairKey");
+
+                    b.HasIndex("NextDueUtc", "State");
+
+                    b.HasIndex("ParticipantUserName", "PendingItemId", "Kind")
+                        .IsUnique();
+
+                    b.ToTable("ReminderSchedules");
+                });
+
+            modelBuilder.Entity("DuoVita.Infrastructure.Persistence.ReminderSettingsEntity", b =>
+                {
+                    b.Property<string>("UserName")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<int>("CapPerPendingItem")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("IanaTimeZone")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<bool>("OptIn")
+                        .HasColumnType("boolean");
+
+                    b.Property<int?>("QuietEndMinutes")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("QuietStartMinutes")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("UserName");
+
+                    b.ToTable("ReminderSettings");
+                });
+
+            modelBuilder.Entity("DuoVita.Infrastructure.Persistence.ScenarioSequenceEntity", b =>
+                {
+                    b.Property<string>("SequenceId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.HasKey("SequenceId", "Version");
+
+                    b.ToTable("ScenarioSequences");
+                });
+
+            modelBuilder.Entity("DuoVita.Infrastructure.Persistence.ScenarioSequenceEntryEntity", b =>
+                {
+                    b.Property<string>("SequenceId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("SequenceVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ScenarioDefinitionId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<int>("ScenarioDefinitionVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("SnapshotHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("SequenceId", "SequenceVersion", "Position");
+
+                    b.HasIndex("SequenceId", "SequenceVersion", "ScenarioDefinitionId")
+                        .IsUnique();
+
+                    b.ToTable("ScenarioSequenceEntries");
                 });
 
             modelBuilder.Entity("DuoVita.Infrastructure.Persistence.SyntheticPairInvitationEntity", b =>
@@ -426,6 +942,9 @@ namespace DuoVita.Migrations.Migrations
                         .HasColumnType("bigint");
 
                     b.Property<DateTimeOffset?>("CompletedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("ContactPreventedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTimeOffset>("CreatedAtUtc")
@@ -613,6 +1132,24 @@ namespace DuoVita.Migrations.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("DuoVita.Infrastructure.Persistence.ChapterMessageEntity", b =>
+                {
+                    b.HasOne("DuoVita.Infrastructure.Persistence.WorldEntity", null)
+                        .WithMany()
+                        .HasForeignKey("WorldId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("DuoVita.Infrastructure.Persistence.ScenarioSequenceEntryEntity", b =>
+                {
+                    b.HasOne("DuoVita.Infrastructure.Persistence.ScenarioSequenceEntity", null)
+                        .WithMany("Entries")
+                        .HasForeignKey("SequenceId", "SequenceVersion")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("DuoVita.Infrastructure.Persistence.SyntheticPairInvitationEntity", b =>
                 {
                     b.HasOne("DuoVita.Infrastructure.Persistence.WorldEntity", null)
@@ -658,6 +1195,11 @@ namespace DuoVita.Migrations.Migrations
                         .HasForeignKey("WorldId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("DuoVita.Infrastructure.Persistence.ScenarioSequenceEntity", b =>
+                {
+                    b.Navigation("Entries");
                 });
 
             modelBuilder.Entity("DuoVita.Infrastructure.Persistence.WorldEntity", b =>

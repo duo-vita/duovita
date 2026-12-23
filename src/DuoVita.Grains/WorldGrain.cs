@@ -19,6 +19,9 @@ namespace DuoVita.Grains;
 public sealed class WorldGrain(
     IWorldStateStore store,
     IOptions<WorldOptions> worldOptions,
+    IOptions<Application.ChapterCommunicationOptions> communicationOptions,
+    IOptions<Application.MeasurementOptions> measurementOptions,
+    IMeasurementStore measurementStore,
     ILogger<WorldGrain> logger) : Grain, IWorldGrain, IRemindable
 {
     private const string ProposeOperation = "propose";
@@ -34,6 +37,8 @@ public sealed class WorldGrain(
     private const string AgreeFinishOperation = "chapter:finish:agree";
     private const string WithdrawFinishOperation = "chapter:finish:withdraw";
     private const string ExitChapterOperation = "chapter:exit";
+    private const string SendChapterMessageOperation = Application.ChapterCommunicationOperations.SendMessage;
+    private const string BlockChapterOperation = "chapter:block";
     private const string ExpireReminderPrefix = "expire:";
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
@@ -542,6 +547,255 @@ public sealed class WorldGrain(
             },
             cancellationToken);
 
+    /// <summary>
+    /// Feature #52: one text message. Deterministic ordering, validation and terminal-contact
+    /// enforcement all happen here, in the single durable writer for the chapter. Reads never go
+    /// through this grain; history is served by the strict read predicate (parity with chapter reads).
+    /// </summary>
+    public async Task<WorldGrainResponse> SendChapterMessageAsync(
+        GrainInterfaces.SendChapterMessageCommand command,
+        CancellationToken cancellationToken)
+    {
+        var key = IdempotencyKey.Parse(command.IdempotencyKey);
+        var fingerprint = Fingerprint(command);
+
+        var world = await LoadFreshAsync(cancellationToken);
+        if (world is null || !world.IsChapter)
+        {
+            return Failure("not_found", 404, "Chapter not found.");
+        }
+
+        // Terminal contact first: after an exit or block even replays with previously used
+        // idempotency keys are definitively rejected (FR-105, FR-107).
+        if (world.IsContactPrevented)
+        {
+            return Failure("contact_prevented", 403, "This chapter's communication has ended.");
+        }
+
+        if (!TryGetCurrentChapterActor(world, command.SenderUserName, out var membership))
+        {
+            return Failure(
+                "forbidden",
+                403,
+                "Only an active chapter member with current consent and privacy acknowledgement may send messages.");
+        }
+
+        // Legitimate retry (same participant, identical body): return the stored seq, no new write.
+        var storedRecord = await store.FindIdempotencyAsync(
+            world.WorldId,
+            SendChapterMessageOperation,
+            key.Value,
+            cancellationToken);
+        if (storedRecord is not null)
+        {
+            if (string.Equals(storedRecord.Actor, command.SenderUserName, StringComparison.Ordinal) &&
+                string.Equals(storedRecord.RequestFingerprint, fingerprint, StringComparison.Ordinal) &&
+                long.TryParse(storedRecord.ResponseJson, out var replayedSeq))
+            {
+                return new WorldGrainResponse(true, 201, null, null, null, null, null, replayedSeq);
+            }
+
+            return Failure("conflict", 409, "Idempotency key already used for a different request.");
+        }
+
+        var body = command.Body;
+        if (string.IsNullOrWhiteSpace(body))
+        {
+            return Failure("validation", 400, "A message must contain text.");
+        }
+
+        if (body.Length > communicationOptions.Value.MaxMessageLength)
+        {
+            return Failure("validation", 400, $"A message must be at most {communicationOptions.Value.MaxMessageLength} characters.");
+        }
+
+        // Deterministic server-side safety filters. Telemetry logs the stable pattern id only and
+        // never the message content (constitution §III, FR-103).
+        var matchedPatternId = Application.ChapterSafetyFilters.Match(body, communicationOptions.Value);
+        if (matchedPatternId is not null)
+        {
+            logger.LogWarning(
+                "Chapter message rejected by safety filter {PatternId} in chapter {ChapterId}",
+                matchedPatternId,
+                world.WorldId);
+            return Failure("validation", 400, $"The message was not sent: content is not allowed here ({matchedPatternId}).");
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var message = new Application.ChapterMessageRecord(
+            Guid.NewGuid(),
+            world.WorldId,
+            Seq: 0,
+            command.SenderUserName,
+            membership!.ParticipantId,
+            body,
+            now);
+        var payload = new SignalRWorldEvent(
+            ChapterEventTypes.ChapterMessagePosted,
+            world.WorldId,
+            world.Version,
+            null,
+            null,
+            now);
+        var commit = new Application.ChapterMessageCommit(
+            message,
+            key.Value,
+            fingerprint,
+            new OutboxEventRecord(
+                Guid.NewGuid(),
+                world.WorldId,
+                ChapterEventTypes.ChapterMessagePosted,
+                JsonSerializer.Serialize(payload, JsonOptions),
+                now));
+
+        var result = await store.CommitChapterMessageAsync(commit, cancellationToken);
+        return result.Status switch
+        {
+            Application.ChapterMessageCommitStatus.Committed => new WorldGrainResponse(
+                true, 201, null, null, null, null, null, result.ReplayedSeq ?? 0),
+            // A legitimate retry raced the commit: the stored response is authoritative.
+            Application.ChapterMessageCommitStatus.Replayed => new WorldGrainResponse(
+                true, 201, null, null, null, null, null, result.ReplayedSeq),
+            Application.ChapterMessageCommitStatus.ContactPrevented => Failure(
+                "contact_prevented", 403, "This chapter's communication has ended."),
+            _ => Failure("conflict", 409, "Idempotency key already used for a different request."),
+        };
+    }
+
+    /// <summary>
+    /// Feature #52 block action: terminal contact prevention for BOTH participants. Replay is checked
+    /// before the terminal gate so a retried block with its original key stays idempotent.
+    /// </summary>
+    public async Task<WorldGrainResponse> BlockChapterAsync(
+        GrainInterfaces.BlockChapterCommand command,
+        CancellationToken cancellationToken)
+    {
+        var key = IdempotencyKey.Parse(command.IdempotencyKey);
+        var fingerprint = Fingerprint(command);
+        var blockReplay = await FindChapterReplayAsync(
+            BlockChapterOperation,
+            key.Value,
+            command.BlockedBy,
+            fingerprint,
+            cancellationToken);
+        if (blockReplay is not null)
+        {
+            return blockReplay;
+        }
+
+        return await ExecuteChapterCommandAsync(
+            BlockChapterOperation,
+            command.BlockedBy,
+            command.IdempotencyKey,
+            fingerprint,
+            ChapterEventTypes.ChapterEnded,
+            200,
+            world =>
+            {
+                world.BlockChapter(
+                    command.BlockedBy,
+                    command.ExpectedWorldVersion,
+                    DateTimeOffset.UtcNow);
+                return true;
+            },
+            cancellationToken);
+    }
+
+    public async Task<WorldGrainResponse> SubmitChapterFeedbackAsync(
+        GrainInterfaces.SubmitChapterFeedbackCommand command,
+        CancellationToken cancellationToken)
+    {
+        World? world;
+        try
+        {
+            world = await LoadFreshAsync(cancellationToken);
+        }
+        catch (DomainException ex)
+        {
+            return Failure(ex);
+        }
+
+        if (world is null || !world.IsChapter)
+        {
+            return Failure("not_found", 404, "Chapter not found.");
+        }
+
+        var choice = command.Choice?.Trim().ToLowerInvariant();
+        if (choice is null || !ChapterFeedbackChoices.All.Contains(choice, StringComparer.Ordinal))
+        {
+            return Failure("validation", 400, "Unknown feedback choice.");
+        }
+
+        // Skipping is a first-class neutral outcome: no answer row, no event, no penalty (FR-301).
+        if (string.Equals(choice, ChapterFeedbackChoices.Skip, StringComparison.Ordinal))
+        {
+            return new WorldGrainResponse(true, 200, null, null, null, null, FeedbackChoice: choice);
+        }
+
+        // Terminal contact prevention (exit or block) closes feedback for BOTH participants.
+        if (world.IsContactPrevented)
+        {
+            return Failure("contact_prevented", 403, "This chapter's communication has ended.");
+        }
+
+        if (!TryGetCurrentChapterActor(world, command.ActorUserName, out _))
+        {
+            return Failure(
+                "forbidden",
+                403,
+                "Only an active chapter member with current consent and privacy acknowledgement may answer feedback.");
+        }
+
+        // Feedback opens exactly when the chapter completes and closes at the server-configured
+        // retention window (FR-301/307).
+        if (world.Lifecycle != ChapterLifecycle.Completed || world.CompletedAtUtc is null)
+        {
+            return Failure("validation", 400, "Feedback is available after the chapter completes.");
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var retentionClosesAt = world.CompletedAtUtc.Value.AddDays(
+            Math.Max(0, measurementOptions.Value.FeedbackRetentionDays));
+        if (now > retentionClosesAt)
+        {
+            return Failure("conflict", 409, "Feedback for this chapter has closed.");
+        }
+
+        try
+        {
+            var result = await measurementStore.SubmitFeedbackAsync(
+                new FeedbackSubmission(
+                    Guid.NewGuid(),
+                    world.WorldId,
+                    Application.PseudonymousParticipantRef.For(command.ActorUserName),
+                    choice,
+                    command.IdempotencyKey,
+                    now,
+                    retentionClosesAt),
+                cancellationToken);
+
+            return new WorldGrainResponse(
+                true,
+                200,
+                null,
+                null,
+                null,
+                null,
+                FeedbackChoice: choice,
+                FeedbackSubmittedAtUtcTicks: result.SubmittedAtUtc.UtcTicks,
+                FeedbackSupersededPrevious: result.SupersededPreviousAnswer);
+        }
+        catch (DomainException ex)
+        {
+            return Failure(ex);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "Feedback submission failed for chapter {ChapterId}", this.GetPrimaryKeyString());
+            return Failure("error", 500, "Chapter operation failed.");
+        }
+    }
+
     public async Task ReceiveReminder(string reminderName, TickStatus status)
     {
         if (!reminderName.StartsWith(ExpireReminderPrefix, StringComparison.Ordinal))
@@ -627,6 +881,21 @@ public sealed class WorldGrain(
                 var now = DateTimeOffset.UtcNow;
                 mutate(world);
                 var committedVersion = world.Version;
+
+                // The chapter-command outbox payload keeps the transport invalidation shape and adds
+                // the acting participant's PSEUDONYMOUS reference (FR-304). The outbox consumer uses
+                // it for participant-level vocabulary events; the SignalR publisher deserializes the
+                // payload as SignalRWorldEvent, which drops the extra field, so the hub wire format
+                // is unchanged and no identity ever leaves the outbox row.
+                var payloadJson = JsonSerializer.Serialize(
+                    new ChapterCommandOutboxPayload(
+                        ChapterEventTypes.ChapterChanged,
+                        world.WorldId,
+                        committedVersion,
+                        null,
+                        Application.PseudonymousParticipantRef.For(actor),
+                        now),
+                    JsonOptions);
                 var invalidation = new SignalRWorldEvent(
                     ChapterEventTypes.ChapterChanged,
                     world.WorldId,
@@ -644,7 +913,7 @@ public sealed class WorldGrain(
                         operation == SubmitWishesOperation && world.Lifecycle == ChapterLifecycle.Decisions
                             ? ChapterEventTypes.WishesRevealed
                             : eventType,
-                        JsonSerializer.Serialize(invalidation, JsonOptions),
+                        payloadJson,
                         now),
                     new IdempotencyRecord(
                         world.WorldId,
@@ -663,7 +932,9 @@ public sealed class WorldGrain(
                     return ChapterMutationSuccess(
                         statusCode,
                         committedVersion,
-                        operation == ExitChapterOperation ? null : WorldMapper.ToActorDto(world, actor));
+                        operation is ExitChapterOperation or BlockChapterOperation
+                            ? null
+                            : WorldMapper.ToActorDto(world, actor));
                 }
 
                 if (result.Status == WorldCommitStatus.IdempotencyConflict)
@@ -893,6 +1164,19 @@ public sealed class WorldGrain(
         _ => "error",
     };
 }
+
+/// <summary>
+/// Outbox payload for chapter commands. Shape-compatible with SignalRWorldEvent (the relay and the
+/// SignalR publisher deserialize that type and drop the extra field) plus the acting participant's
+/// pseudonymous reference, which only the measurement consumer reads (FR-303/304).
+/// </summary>
+internal sealed record ChapterCommandOutboxPayload(
+    string Type,
+    string WorldId,
+    long Version,
+    long? Budget,
+    string ActorRef,
+    DateTimeOffset OccurredAtUtc);
 
 /// <summary>Maps the domain aggregate to the serializable grain DTO and to the API contract view.</summary>
 public static class WorldMapper

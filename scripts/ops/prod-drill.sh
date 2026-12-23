@@ -589,6 +589,19 @@ confirm_status="$(json_get "$OUT/bodies/confirm.body" status || true)"
 [[ "$confirm_status" == "confirmed" ]] || fail_now "confirm returned status '$confirm_status', expected confirmed"
 echo "$PURCHASE_ID" > "$OUT/purchase-id.txt"
 pass "synthetic data: alice proposed and bob confirmed purchase $PURCHASE_ID in demo-world-1 (status confirmed, ConfirmedBy=$(json_get "$OUT/bodies/confirm.body" confirmedBy || echo '?'))"
+# The outbox consumer ingests approved product events into ProductEvents asynchronously (#54).
+# Quiesce before snapshotting row counts so the before-backup snapshot cannot race the pipeline:
+# require zero unpublished outbox rows and a stable ProductEvents count across two samples.
+log "    quiesce: waiting for the async outbox -> ProductEvents ingest to settle"
+prev_events=""
+for _ in $(seq 1 30); do
+  pending="$(docker exec "$DB_ID" psql -U duovita -d duovita -tA -c 'SELECT count(*) FROM "OutboxEvents" WHERE "PublishedAtUtc" IS NULL' | tr -d '[:space:]')"
+  events="$(docker exec "$DB_ID" psql -U duovita -d duovita -tA -c 'SELECT count(*) FROM "ProductEvents"' | tr -d '[:space:]')"
+  if [[ "$pending" == "0" && -n "$prev_events" && "$events" == "$prev_events" ]]; then break; fi
+  prev_events="$events"
+  sleep 2
+done
+pass "quiesce: outbox unpublished rows=$pending, ProductEvents=$events (stable)"
 docker exec "$DB_ID" psql -U duovita -d duovita -tA -c "$COUNT_SQL" > "$OUT/db-counts-before-backup.txt"
 log "    public tables in the drill DB before the backup: $(wc -l < "$OUT/db-counts-before-backup.txt")"
 for table in Worlds Purchases OutboxEvents; do

@@ -73,6 +73,22 @@ public interface IWorldGrain : IGrainWithStringKey
 
     Task<WorldGrainResponse> ExitChapterAsync(ExitChapterCommand command, CancellationToken cancellationToken) =>
         throw new NotSupportedException("Chapter operations are not implemented by this grain version.");
+
+    /// <summary>Feature #52: sends one text message; Seq carries the authoritative message order.</summary>
+    Task<WorldGrainResponse> SendChapterMessageAsync(SendChapterMessageCommand command, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Chapter operations are not implemented by this grain version.");
+
+    /// <summary>Feature #52: block action; terminal contact prevention for both participants.</summary>
+    Task<WorldGrainResponse> BlockChapterAsync(BlockChapterCommand command, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Chapter operations are not implemented by this grain version.");
+
+    /// <summary>
+    /// Feature #54: optional private post-completion feedback. Completion state, membership,
+    /// terminal contact prevention and the retention window are enforced server-side; "skip"
+    /// stores nothing. The ack fields carry only the caller's own answer state (FR-301/302).
+    /// </summary>
+    Task<WorldGrainResponse> SubmitChapterFeedbackAsync(SubmitChapterFeedbackCommand command, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Chapter operations are not implemented by this grain version.");
 }
 
 /// <summary>Bridges the worker process to the API process's in-process event bus and SignalR hub.</summary>

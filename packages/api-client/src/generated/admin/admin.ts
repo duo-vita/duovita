@@ -6,23 +6,36 @@
  * OpenAPI spec version: 0.2.0
  */
 import {
+  useMutation,
   useQuery
 } from '@tanstack/react-query';
 import type {
   DataTag,
   DefinedInitialDataOptions,
   DefinedUseQueryResult,
+  MutationFunction,
   QueryClient,
   QueryFunction,
   QueryKey,
   UndefinedInitialDataOptions,
+  UseMutationOptions,
+  UseMutationResult,
   UseQueryOptions,
   UseQueryResult
 } from '@tanstack/react-query';
 
 import type {
+  AdminChapterReportView,
+  AdminReportEvidenceView,
   AdminWorldView,
+  BadRequestResponse,
   ForbiddenResponse,
+  GetApiAdminPilotReportParams,
+  GetApiAdminReportsParams,
+  NotFoundResponse,
+  PayloadTooLargeResponse,
+  PilotReportView,
+  ResolveChapterReportRequest,
   UnauthorizedResponse
 } from '../model';
 
@@ -31,6 +44,26 @@ import { request } from '../../http';
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
+
+const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | number | boolean | bigint | readonly string[] | undefined>)[]) => {
+  const seen = new Set<string>();
+  const layers: [string, string | readonly string[]][][] = [];
+  for (const source of sources.reverse()) {
+    if (!source) continue;
+    const entries = source instanceof Headers
+      ? source.entries()
+      : Symbol.iterator in source
+        ? Array.from(source as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string])
+        : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(source);
+    const layer: [string, string | readonly string[]][] = [];
+    for (const [name, value] of entries) {
+      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, typeof value === 'object' ? value : String(value)]);
+    }
+    for (const [name] of layer) seen.add(name.toLowerCase());
+    layers.push(layer);
+  }
+  return Object.fromEntries(layers.reverse().flat()) as Extract<RequestInit['headers'], Record<string, unknown>>;
+};
 
 
 const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKey: K } => {
@@ -47,6 +80,136 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   }
   return result;
 };
+
+export type getApiAdminPilotReportResponse200 = {
+  data: PilotReportView
+  status: 200
+}
+
+export type getApiAdminPilotReportResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type getApiAdminPilotReportResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getApiAdminPilotReportResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getApiAdminPilotReportResponseSuccess = (getApiAdminPilotReportResponse200) & {
+  headers: Headers;
+};
+export type getApiAdminPilotReportResponseError = (getApiAdminPilotReportResponse400 | getApiAdminPilotReportResponse401 | getApiAdminPilotReportResponse403) & {
+  headers: Headers;
+};
+
+export type getApiAdminPilotReportResponse = (getApiAdminPilotReportResponseSuccess | getApiAdminPilotReportResponseError)
+
+export const getGetApiAdminPilotReportUrl = (params?: GetApiAdminPilotReportParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/admin/pilot-report?${stringifiedParams}` : `/api/admin/pilot-report`
+}
+
+export const getApiAdminPilotReport = async (params?: GetApiAdminPilotReportParams, options?: Parameters<typeof request>[1]): Promise<getApiAdminPilotReportResponse> => {
+
+  return request<getApiAdminPilotReportResponse>(getGetApiAdminPilotReportUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetApiAdminPilotReportQueryKey = (params?: GetApiAdminPilotReportParams,) => {
+    const queryKey = [
+    `/api/admin/pilot-report`, ...(params ? [params] : [])
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getApiAdminPilotReport>>, BadRequestResponse | UnauthorizedResponse | ForbiddenResponse>;
+    }
+
+
+export const getGetApiAdminPilotReportQueryOptions = <TData = Awaited<ReturnType<typeof getApiAdminPilotReport>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse>(params?: GetApiAdminPilotReportParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiAdminPilotReport>>, TError, TData>>, request?: SecondParameter<typeof request>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetApiAdminPilotReportQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getApiAdminPilotReport>>> = ({ signal }) => getApiAdminPilotReport(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getApiAdminPilotReport>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getApiAdminPilotReport>>, TError> }
+}
+
+export type GetApiAdminPilotReportQueryResult = NonNullable<Awaited<ReturnType<typeof getApiAdminPilotReport>>>
+export type GetApiAdminPilotReportQueryError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse
+
+
+export function useGetApiAdminPilotReport<TData = Awaited<ReturnType<typeof getApiAdminPilotReport>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse>(
+ params: undefined |  GetApiAdminPilotReportParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiAdminPilotReport>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getApiAdminPilotReport>>,
+          TError,
+          Awaited<ReturnType<typeof getApiAdminPilotReport>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getApiAdminPilotReport>>, TError> }
+export function useGetApiAdminPilotReport<TData = Awaited<ReturnType<typeof getApiAdminPilotReport>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse>(
+ params?: GetApiAdminPilotReportParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiAdminPilotReport>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getApiAdminPilotReport>>,
+          TError,
+          Awaited<ReturnType<typeof getApiAdminPilotReport>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getApiAdminPilotReport>>, TError> }
+export function useGetApiAdminPilotReport<TData = Awaited<ReturnType<typeof getApiAdminPilotReport>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse>(
+ params?: GetApiAdminPilotReportParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiAdminPilotReport>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getApiAdminPilotReport>>, TError> }
+export function useGetApiAdminPilotReport<TData = Awaited<ReturnType<typeof getApiAdminPilotReport>>, TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse>(
+ params?: GetApiAdminPilotReportParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiAdminPilotReport>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getApiAdminPilotReport>>, TError> } {
+
+  const queryOptions = getGetApiAdminPilotReportQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getApiAdminPilotReport>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
 
 export type getApiAdminWorldsResponse200 = {
   data: AdminWorldView[]
@@ -166,3 +329,358 @@ export function useGetApiAdminWorlds<TData = Awaited<ReturnType<typeof getApiAdm
 
 
 
+export type getApiAdminReportsResponse200 = {
+  data: AdminChapterReportView[]
+  status: 200
+}
+
+export type getApiAdminReportsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getApiAdminReportsResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getApiAdminReportsResponseSuccess = (getApiAdminReportsResponse200) & {
+  headers: Headers;
+};
+export type getApiAdminReportsResponseError = (getApiAdminReportsResponse401 | getApiAdminReportsResponse403) & {
+  headers: Headers;
+};
+
+export type getApiAdminReportsResponse = (getApiAdminReportsResponseSuccess | getApiAdminReportsResponseError)
+
+export const getGetApiAdminReportsUrl = (params?: GetApiAdminReportsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/admin/reports?${stringifiedParams}` : `/api/admin/reports`
+}
+
+export const getApiAdminReports = async (params?: GetApiAdminReportsParams, options?: Parameters<typeof request>[1]): Promise<getApiAdminReportsResponse> => {
+
+  return request<getApiAdminReportsResponse>(getGetApiAdminReportsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetApiAdminReportsQueryKey = (params?: GetApiAdminReportsParams,) => {
+    const queryKey = [
+    `/api/admin/reports`, ...(params ? [params] : [])
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getApiAdminReports>>, UnauthorizedResponse | ForbiddenResponse>;
+    }
+
+
+export const getGetApiAdminReportsQueryOptions = <TData = Awaited<ReturnType<typeof getApiAdminReports>>, TError = UnauthorizedResponse | ForbiddenResponse>(params?: GetApiAdminReportsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiAdminReports>>, TError, TData>>, request?: SecondParameter<typeof request>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetApiAdminReportsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getApiAdminReports>>> = ({ signal }) => getApiAdminReports(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getApiAdminReports>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getApiAdminReports>>, TError> }
+}
+
+export type GetApiAdminReportsQueryResult = NonNullable<Awaited<ReturnType<typeof getApiAdminReports>>>
+export type GetApiAdminReportsQueryError = UnauthorizedResponse | ForbiddenResponse
+
+
+export function useGetApiAdminReports<TData = Awaited<ReturnType<typeof getApiAdminReports>>, TError = UnauthorizedResponse | ForbiddenResponse>(
+ params: undefined |  GetApiAdminReportsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiAdminReports>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getApiAdminReports>>,
+          TError,
+          Awaited<ReturnType<typeof getApiAdminReports>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getApiAdminReports>>, TError> }
+export function useGetApiAdminReports<TData = Awaited<ReturnType<typeof getApiAdminReports>>, TError = UnauthorizedResponse | ForbiddenResponse>(
+ params?: GetApiAdminReportsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiAdminReports>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getApiAdminReports>>,
+          TError,
+          Awaited<ReturnType<typeof getApiAdminReports>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getApiAdminReports>>, TError> }
+export function useGetApiAdminReports<TData = Awaited<ReturnType<typeof getApiAdminReports>>, TError = UnauthorizedResponse | ForbiddenResponse>(
+ params?: GetApiAdminReportsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiAdminReports>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getApiAdminReports>>, TError> }
+export function useGetApiAdminReports<TData = Awaited<ReturnType<typeof getApiAdminReports>>, TError = UnauthorizedResponse | ForbiddenResponse>(
+ params?: GetApiAdminReportsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiAdminReports>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getApiAdminReports>>, TError> } {
+
+  const queryOptions = getGetApiAdminReportsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getApiAdminReports>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type getApiAdminReportsReportIdEvidenceResponse200 = {
+  data: AdminReportEvidenceView
+  status: 200
+}
+
+export type getApiAdminReportsReportIdEvidenceResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getApiAdminReportsReportIdEvidenceResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type getApiAdminReportsReportIdEvidenceResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type getApiAdminReportsReportIdEvidenceResponseSuccess = (getApiAdminReportsReportIdEvidenceResponse200) & {
+  headers: Headers;
+};
+export type getApiAdminReportsReportIdEvidenceResponseError = (getApiAdminReportsReportIdEvidenceResponse401 | getApiAdminReportsReportIdEvidenceResponse403 | getApiAdminReportsReportIdEvidenceResponse404) & {
+  headers: Headers;
+};
+
+export type getApiAdminReportsReportIdEvidenceResponse = (getApiAdminReportsReportIdEvidenceResponseSuccess | getApiAdminReportsReportIdEvidenceResponseError)
+
+export const getGetApiAdminReportsReportIdEvidenceUrl = (reportId: string,) => {
+
+
+
+
+  return `/api/admin/reports/${reportId}/evidence`
+}
+
+export const getApiAdminReportsReportIdEvidence = async (reportId: string, options?: Parameters<typeof request>[1]): Promise<getApiAdminReportsReportIdEvidenceResponse> => {
+
+  return request<getApiAdminReportsReportIdEvidenceResponse>(getGetApiAdminReportsReportIdEvidenceUrl(reportId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetApiAdminReportsReportIdEvidenceQueryKey = (reportId: string,) => {
+    const queryKey = [
+    `/api/admin/reports/${reportId}/evidence`
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getApiAdminReportsReportIdEvidence>>, UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>;
+    }
+
+
+export const getGetApiAdminReportsReportIdEvidenceQueryOptions = <TData = Awaited<ReturnType<typeof getApiAdminReportsReportIdEvidence>>, TError = UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>(reportId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiAdminReportsReportIdEvidence>>, TError, TData>>, request?: SecondParameter<typeof request>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetApiAdminReportsReportIdEvidenceQueryKey(reportId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getApiAdminReportsReportIdEvidence>>> = ({ signal }) => getApiAdminReportsReportIdEvidence(reportId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: reportId !== null && reportId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getApiAdminReportsReportIdEvidence>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getApiAdminReportsReportIdEvidence>>, TError> }
+}
+
+export type GetApiAdminReportsReportIdEvidenceQueryResult = NonNullable<Awaited<ReturnType<typeof getApiAdminReportsReportIdEvidence>>>
+export type GetApiAdminReportsReportIdEvidenceQueryError = UnauthorizedResponse | ForbiddenResponse | NotFoundResponse
+
+
+export function useGetApiAdminReportsReportIdEvidence<TData = Awaited<ReturnType<typeof getApiAdminReportsReportIdEvidence>>, TError = UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>(
+ reportId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiAdminReportsReportIdEvidence>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getApiAdminReportsReportIdEvidence>>,
+          TError,
+          Awaited<ReturnType<typeof getApiAdminReportsReportIdEvidence>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getApiAdminReportsReportIdEvidence>>, TError> }
+export function useGetApiAdminReportsReportIdEvidence<TData = Awaited<ReturnType<typeof getApiAdminReportsReportIdEvidence>>, TError = UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>(
+ reportId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiAdminReportsReportIdEvidence>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getApiAdminReportsReportIdEvidence>>,
+          TError,
+          Awaited<ReturnType<typeof getApiAdminReportsReportIdEvidence>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getApiAdminReportsReportIdEvidence>>, TError> }
+export function useGetApiAdminReportsReportIdEvidence<TData = Awaited<ReturnType<typeof getApiAdminReportsReportIdEvidence>>, TError = UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>(
+ reportId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiAdminReportsReportIdEvidence>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getApiAdminReportsReportIdEvidence>>, TError> }
+export function useGetApiAdminReportsReportIdEvidence<TData = Awaited<ReturnType<typeof getApiAdminReportsReportIdEvidence>>, TError = UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>(
+ reportId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getApiAdminReportsReportIdEvidence>>, TError, TData>>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getApiAdminReportsReportIdEvidence>>, TError> } {
+
+  const queryOptions = getGetApiAdminReportsReportIdEvidenceQueryOptions(reportId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getApiAdminReportsReportIdEvidence>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type postApiAdminReportsReportIdResolveResponse200 = {
+  data: AdminChapterReportView
+  status: 200
+}
+
+export type postApiAdminReportsReportIdResolveResponse400 = {
+  data: BadRequestResponse
+  status: 400
+}
+
+export type postApiAdminReportsReportIdResolveResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type postApiAdminReportsReportIdResolveResponse403 = {
+  data: ForbiddenResponse
+  status: 403
+}
+
+export type postApiAdminReportsReportIdResolveResponse404 = {
+  data: NotFoundResponse
+  status: 404
+}
+
+export type postApiAdminReportsReportIdResolveResponse413 = {
+  data: PayloadTooLargeResponse
+  status: 413
+}
+
+export type postApiAdminReportsReportIdResolveResponseSuccess = (postApiAdminReportsReportIdResolveResponse200) & {
+  headers: Headers;
+};
+export type postApiAdminReportsReportIdResolveResponseError = (postApiAdminReportsReportIdResolveResponse400 | postApiAdminReportsReportIdResolveResponse401 | postApiAdminReportsReportIdResolveResponse403 | postApiAdminReportsReportIdResolveResponse404 | postApiAdminReportsReportIdResolveResponse413) & {
+  headers: Headers;
+};
+
+export type postApiAdminReportsReportIdResolveResponse = (postApiAdminReportsReportIdResolveResponseSuccess | postApiAdminReportsReportIdResolveResponseError)
+
+export const getPostApiAdminReportsReportIdResolveUrl = (reportId: string,) => {
+
+
+
+
+  return `/api/admin/reports/${reportId}/resolve`
+}
+
+export const postApiAdminReportsReportIdResolve = async (reportId: string,
+    resolveChapterReportRequest: ResolveChapterReportRequest, options?: Parameters<typeof request>[1]): Promise<postApiAdminReportsReportIdResolveResponse> => {
+
+  return request<postApiAdminReportsReportIdResolveResponse>(getPostApiAdminReportsReportIdResolveUrl(reportId),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(resolveChapterReportRequest)
+  }
+);}
+
+
+
+
+
+export const getPostApiAdminReportsReportIdResolveMutationKey = () => ['postApiAdminReportsReportIdResolve'] as const;
+
+export const getPostApiAdminReportsReportIdResolveMutationOptions = <TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | PayloadTooLargeResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postApiAdminReportsReportIdResolve>>, TError,PostApiAdminReportsReportIdResolveMutationVariables, TContext>, request?: SecondParameter<typeof request>}
+): UseMutationOptions<Awaited<ReturnType<typeof postApiAdminReportsReportIdResolve>>, TError,PostApiAdminReportsReportIdResolveMutationVariables, TContext> => {
+
+const mutationKey = getPostApiAdminReportsReportIdResolveMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof postApiAdminReportsReportIdResolve>>, PostApiAdminReportsReportIdResolveMutationVariables> = (props) => {
+          const {reportId,data} = props ?? {};
+
+          return  postApiAdminReportsReportIdResolve(reportId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PostApiAdminReportsReportIdResolveMutationResult = NonNullable<Awaited<ReturnType<typeof postApiAdminReportsReportIdResolve>>>
+    export type PostApiAdminReportsReportIdResolveMutationBody = ResolveChapterReportRequest
+    export type PostApiAdminReportsReportIdResolveMutationError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | PayloadTooLargeResponse
+    export type PostApiAdminReportsReportIdResolveMutationVariables = {reportId: string;data: ResolveChapterReportRequest}
+
+    export const usePostApiAdminReportsReportIdResolve = <TError = BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | PayloadTooLargeResponse,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postApiAdminReportsReportIdResolve>>, TError,PostApiAdminReportsReportIdResolveMutationVariables, TContext>, request?: SecondParameter<typeof request>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof postApiAdminReportsReportIdResolve>>,
+        TError,
+        PostApiAdminReportsReportIdResolveMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPostApiAdminReportsReportIdResolveMutationOptions(options), queryClient);
+    }

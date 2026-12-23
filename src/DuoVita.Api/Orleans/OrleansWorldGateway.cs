@@ -313,6 +313,64 @@ public sealed class OrleansWorldGateway(
         return MapChapter(response);
     }
 
+    public async Task<ChapterGatewayResponse> SendChapterMessageAsync(
+        string chapterId,
+        Application.SendChapterMessageCommand command,
+        CancellationToken cancellationToken)
+    {
+        var response = await GetGrain(chapterId).SendChapterMessageAsync(
+            new GrainInterfaces.SendChapterMessageCommand(
+                command.ActorUserName,
+                command.Body,
+                command.IdempotencyKey),
+            cancellationToken);
+        // Version carries the authoritative message seq for this operation.
+        return new ChapterGatewayResponse(
+            response.Succeeded,
+            response.StatusCode,
+            ParseErrorCode(response.ErrorCode),
+            response.ErrorMessage,
+            response.Seq);
+    }
+
+    public async Task<ChapterGatewayResponse> BlockChapterAsync(
+        string chapterId,
+        Application.BlockChapterCommand command,
+        CancellationToken cancellationToken)
+    {
+        var response = await GetGrain(chapterId).BlockChapterAsync(
+            new GrainInterfaces.BlockChapterCommand(
+                command.ActorUserName,
+                command.ExpectedVersion,
+                command.IdempotencyKey),
+            cancellationToken);
+        return MapChapter(response);
+    }
+
+    public async Task<ChapterFeedbackGatewayResponse> SubmitChapterFeedbackAsync(
+        string chapterId,
+        Application.SubmitChapterFeedbackCommand command,
+        CancellationToken cancellationToken)
+    {
+        var response = await GetGrain(chapterId).SubmitChapterFeedbackAsync(
+            new GrainInterfaces.SubmitChapterFeedbackCommand(
+                command.ActorUserName,
+                command.ActorParticipantId,
+                command.Choice,
+                command.IdempotencyKey),
+            cancellationToken);
+        return new ChapterFeedbackGatewayResponse(
+            response.Succeeded,
+            response.StatusCode,
+            ParseErrorCode(response.ErrorCode),
+            response.ErrorMessage,
+            response.FeedbackChoice,
+            response.FeedbackSubmittedAtUtcTicks is null
+                ? null
+                : new DateTimeOffset(response.FeedbackSubmittedAtUtcTicks.Value, TimeSpan.Zero),
+            response.FeedbackSupersededPrevious ?? false);
+    }
+
     private static ChapterGatewayResponse MapChapter(WorldGrainResponse response) => new(
         response.Succeeded,
         response.StatusCode,
@@ -333,6 +391,7 @@ public sealed class OrleansWorldGateway(
         "validation" => DomainErrorCode.Validation,
         "unauthorized" => DomainErrorCode.Unauthorized,
         "forbidden" => DomainErrorCode.Forbidden,
+        "contact_prevented" => DomainErrorCode.Forbidden,
         "not_found" => DomainErrorCode.NotFound,
         "conflict" => DomainErrorCode.Conflict,
         _ => null,

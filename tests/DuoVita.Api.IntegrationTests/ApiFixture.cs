@@ -62,6 +62,9 @@ public sealed class ApiFixture : IAsyncLifetime
         {
             builder.UseSetting("ConnectionStrings:DuoVita", ConnectionString);
             builder.UseSetting("Logging:LogLevel:Default", "Warning");
+            // #53: the durable progression scanner is disabled so reminder deliveries stay fully
+            // deterministic; grain-level scan behavior is covered by DuoVita.Grains.Tests.
+            builder.UseSetting("Reminders:Enabled", "false");
             builder.UseEnvironment("Development");
         });
 

@@ -78,9 +78,16 @@ jobs:
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
       - name: Restore
+        # Issue #47: CentralPackageTransitivePinningEnabled (Directory.Packages.props) makes a
+        # partially bumped graph fail restore here with NU1109 instead of unifying silently.
         run: dotnet restore DuoVita.slnx
       - name: Build
-        run: dotnet build DuoVita.slnx -c Release --no-restore
+        # Issue #47: the same gate is restated on the command line so the CI log shows the
+        # dependency-graph policy independent of Directory.Build.props. MSB3277 (assembly-version
+        # conflict, the #45 EF Core Relational split) must fail the build, not warn.
+        run: >-
+          dotnet build DuoVita.slnx -c Release --no-restore
+          -p:MSBuildWarningsAsErrors=MSB3277
       - name: Test (Testcontainers uses the runner Docker daemon)
         run: >-
           dotnet test DuoVita.slnx -c Release --no-build

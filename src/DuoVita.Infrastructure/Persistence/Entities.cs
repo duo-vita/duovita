@@ -31,6 +31,9 @@ public sealed class WorldEntity
 
     public string? EndedByParticipantId { get; set; }
 
+    /// <summary>Terminal-contact prevention (exit or block): both participants lose all contact paths.</summary>
+    public DateTimeOffset? ContactPreventedAtUtc { get; set; }
+
     public List<WorldParticipantEntity> Participants { get; set; } = [];
 
     public List<WorldInventoryEntity> Inventory { get; set; } = [];
@@ -285,5 +288,124 @@ public sealed class SyntheticUserEntity
     public string Roles { get; set; } = string.Empty;
 
     public string? WorldId { get; set; }
+}
+
+/// <summary>Feature #52 pair-scoped text message. Content is removed by retention (FR-111).</summary>
+public sealed class ChapterMessageEntity
+{
+    public Guid MessageId { get; set; }
+
+    public string WorldId { get; set; } = string.Empty;
+
+    /// <summary>Grain-assigned authoritative order inside the chapter.</summary>
+    public long Seq { get; set; }
+
+    public string SenderUserName { get; set; } = string.Empty;
+
+    public string SenderParticipantId { get; set; } = string.Empty;
+
+    public string Body { get; set; } = string.Empty;
+
+    public DateTimeOffset CreatedAtUtc { get; set; }
+}
+
+/// <summary>
+/// Participant report with minimal evidence (ids, reason, reporter, timestamps). No foreign key to
+/// the world: chapter deletion keeps the minimal report record (FR-111).
+/// </summary>
+public sealed class ChapterReportEntity
+{
+    public Guid ReportId { get; set; }
+
+    public string WorldId { get; set; } = string.Empty;
+
+    public string ReporterUserName { get; set; } = string.Empty;
+
+    public string ReporterParticipantId { get; set; } = string.Empty;
+
+    public string ReasonCode { get; set; } = string.Empty;
+
+    /// <summary>Referenced message ids (JSON array). Never full transcripts.</summary>
+    public string MessageIdsJson { get; set; } = "[]";
+
+    public string Status { get; set; } = "submitted";
+
+    public string? DecisionNote { get; set; }
+
+    public DateTimeOffset CreatedAtUtc { get; set; }
+
+    public DateTimeOffset? ResolvedAtUtc { get; set; }
+
+    public string? ResolvedBy { get; set; }
+}
+
+/// <summary>Operator audit trail entry (FR-110). Ids only, never message content.</summary>
+public sealed class OperatorAuditEntryEntity
+{
+    public Guid AuditEntryId { get; set; }
+
+    public string ActorUserName { get; set; } = string.Empty;
+
+    public string Action { get; set; } = string.Empty;
+
+    public string SubjectId { get; set; } = string.Empty;
+
+    public DateTimeOffset CreatedAtUtc { get; set; }
+}
+
+/// <summary>
+/// Feature #54 optional private post-completion feedback (FR-301). One ACTIVE answer per
+/// participant per chapter; resubmission supersedes the previous row. Stored pseudonymously: no
+/// user name, no free text — only the approved choice enum. No foreign key to the world so the
+/// retention/deletion path can reduce the record without dangling references (FR-307).
+/// </summary>
+public sealed class ChapterFeedbackAnswerEntity
+{
+    public Guid AnswerId { get; set; }
+
+    public string ChapterId { get; set; } = string.Empty;
+
+    /// <summary>Salted pseudonymous hash of the participant identity (FR-304); never the user name.</summary>
+    public string ParticipantRef { get; set; } = string.Empty;
+
+    /// <summary>Approved choice enum value (another_chapter / not_now).</summary>
+    public string Choice { get; set; } = string.Empty;
+
+    public DateTimeOffset SubmittedAtUtc { get; set; }
+
+    public DateTimeOffset RetentionClosesAtUtc { get; set; }
+
+    /// <summary>Non-null once a newer answer from the same participant replaced this one.</summary>
+    public DateTimeOffset? SupersededAtUtc { get; set; }
+
+    public bool SupersededPrevious { get; set; }
+
+    /// <summary>Request idempotency key; the same key replays the stored answer instead of a new row.</summary>
+    public string IdempotencyKey { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// Feature #54 pseudonymous product event (FR-303/304/305). Payload JSON is constrained to the
+/// approved fields of its vocabulary entry; day granularity only; idempotencyKey unique so
+/// outbox replays collapse to exactly one row.
+/// </summary>
+public sealed class ProductEventEntity
+{
+    public Guid EventId { get; set; }
+
+    public string IdempotencyKey { get; set; } = string.Empty;
+
+    public string? ChapterId { get; set; }
+
+    public string EventName { get; set; } = string.Empty;
+
+    /// <summary>Pseudonymous synthetic participant reference; null for pair-level events.</summary>
+    public string? ParticipantRef { get; set; }
+
+    public DateTimeOffset OccurredAtUtc { get; set; }
+
+    public DateOnly OccurredDayUtc { get; set; }
+
+    public string PayloadJson { get; set; } = "{}";
 }
 

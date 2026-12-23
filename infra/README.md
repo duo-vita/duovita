@@ -545,6 +545,15 @@ strict TLS, admin 403 and 429 recovery). An image-only rollback is allowed only 
 images are compatible with the current schema; for destructive or incompatible migrations restore
 the matching database backup first. Record the previous/current revisions, digests, checks and
 rollback result (or **NOT VERIFIED**) rather than claiming evidence from source alone.
+**Leave the deployed revision's verified artifact in `images/` after every deploy**: on 2026-12-22
+the stand still held the stale 2026-12-21 artifact (`cad619151fa0…`) while running `cf86fb1b4b47…`,
+so `--check` refused (lock revision ≠ checkout HEAD) and the running images were unprovable until
+the current artifact was installed (Issue #55). The first controlled rollback/roll-forward
+rehearsal (previous revision `2e97cda1aeb3…`, image-only, additive fixture migration) was executed
+on 2026-12-22 with the guarded script from a temporary worktree of the previous checkout, its
+verified CI artifact and a previous-env file: both deploys ended in `TEST STAND PASS` (65 s / 64 s),
+app state and row counts matched the baseline at every step — full commands, timestamps and
+digests in [`infra/test-stand-rehearsal-2026-12-22.md`](test-stand-rehearsal-2026-12-22.md).
 
 **Teardown.** This project only: `docker compose --env-file deploy/.env -f infra/test/compose.test.yaml
 down` (never `-v` while the stand is kept), remove the site file, validate and reload Caddy; dropping
@@ -654,7 +663,12 @@ PostgreSQL and disk are not) - owner follow-up: decide whether the stand needs a
 See `infra/backup/README.md`. Production uses pgBackRest with WAL archiving to an independent,
 encrypted S3-compatible repository; the passphrase and keys live in a secret manager. The local
 `scripts/ops/restore-drill.sh` verifies logical dump/encrypt/decrypt/restore with synthetic data.
-The pgBackRest/offsite restore itself is not verified yet.
+The pgBackRest/offsite restore itself is not verified yet. A stand-level rehearsal of the same-host
+logical backup/restore of `duovita_test` (pg_dump custom format, 84 TOC entries, restore into a
+scratch database `duovita_test_restore` owned by the stand role, row counts and content digests
+matched for every table, scratch dropped) passed on 2026-12-22 —
+[`infra/test-stand-rehearsal-2026-12-22.md`](test-stand-rehearsal-2026-12-22.md); it does not close
+the encrypted independent offsite requirement above.
 
 ## Provider and provisioning
 
@@ -695,14 +709,55 @@ CRITICAL advisories introduced by the change, runtime scope, no license gating, 
 first real execution is the CI run of the pull request that adds it, see NOT VERIFIED); the
 Trivy filesystem vulnerability scan of `Directory.Packages.props` and `pnpm-lock.yaml` at
 HIGH,CRITICAL with `ignore-unfixed` remains the gate for the committed tree.
-Accepted coverage gaps: NuGet *transitive* packages are not resolved by that scan (no
-`packages.lock.json`, no transitive pinning), and vulnerabilities without a fix are not gated.
+Accepted coverage gaps: NuGet *transitive* packages are not resolved by that scan
+(vulnerabilities without a fix are not gated; transitive *version consistency* is now enforced by
+the Issue #47 gates below).
 Every action is pinned to a full commit SHA with the version in a trailing comment (Issue #40);
 Dependabot keeps the pins current through the `github-actions` ecosystem (verified 2026-12-21:
 Dependabot rewrote the pins inside pull requests #8, #14, #15 and #16 after the change).
 attestation for the images remains a follow-up. These acceptances are recorded by the
 implementing agent and need tech-lead acknowledgement before a production release. Trivy (image +
 filesystem + secrets/misconfig) remains the vulnerability gate.
+
+### Dependency graph gates (Issue #47, closes the #45 runtime-mismatch class)
+
+The #45 incident (Relational 10.0.15 shipped while `DuoVita.Migrations.dll` was compiled against
+10.0.16; API exited 139 at startup) is now structurally hard to reintroduce. Strategy chosen:
+**central transitive pinning plus MSB3277-as-error**. NuGet lock files
+(`RestorePackagesWithLockFile` + locked-mode restore) were evaluated and rejected: a regenerated
+lock records a split graph instead of rejecting it, so locked mode would still require these gates
+on top while adding per-project lockfile churn to every Dependabot bump.
+
+1. `Directory.Packages.props` sets `CentralPackageTransitivePinningEnabled=true`: every transitive
+   dependency with a central version is pinned to it, and a partially bumped graph (a Dependabot
+   bump touching `Microsoft.EntityFrameworkCore` but not `Relational`) fails restore with NU1109
+   before any build. The existing `YamlDotNet 18.1.2` override (GHSA-r5w3-c3gf-w53h) is the
+   maintenance pattern for intentional overrides.
+2. `Directory.Build.props` sets `MSBuildWarningsAsErrors=$(MSBuildWarningsAsErrors);MSB3277`:
+   C# `TreatWarningsAsErrors` does NOT escalate MSBuild task warnings (proven by run 50884009099,
+   where 200 MSB3277 warnings coexisted with `TreatWarningsAsErrors=true`), but
+   `Microsoft.Build.Tasks.ResolveAssemblyReference` consults
+   `IBuildEngine8.ShouldTreatWarningAsError("MSB3277")`, which is driven by this property. Any
+   assembly-version conflict in the resolved graph - the exact #45 mechanism - is now an error.
+   The CI `.NET build and tests` job restates `-p:MSBuildWarningsAsErrors=MSB3277` on the
+   `dotnet build` step so the policy is visible in the CI log independent of `Directory.Build.props`.
+
+Evidence (local, scratch tree under `C:\projects\iss47-scratch`, .NET SDK 10.0.405, not committed):
+- Inconsistent-graph probe #1 (NU1109): scratch project referencing
+  `Npgsql.EntityFrameworkCore.PostgreSQL 10.0.4` with a deliberate central pin of
+  `Microsoft.EntityFrameworkCore.Relational 10.0.9` (below the provider's `>= 10.0.15` minimum).
+  `dotnet restore` exits 1: `error NU1109: Detected package downgrade:
+  Microsoft.EntityFrameworkCore.Relational from 10.0.15 to centrally defined 10.0.9.`
+- Inconsistent-graph probe #2 (MSB3277): a library compiled against Relational 10.0.16 (via
+  `Microsoft.EntityFrameworkCore.Design 10.0.16`, the #45 shape) consumed as a binary reference by
+  a project whose graph ships Relational 10.0.15 (`Npgsql.EntityFrameworkCore.PostgreSQL 10.0.4`).
+  With the gate: `dotnet build` exits 1 with `error MSB3277` ("References which depend on or have
+  been unified to `Microsoft.EntityFrameworkCore.Relational, Version=10.0.16.0`"). Control with
+  `-p:MSBuildWarningsAsErrors=` (gate cleared): the same condition is a plain warning and the build
+  exits 0 - proving the gate, not the graph, is what fails.
+- Positive control: the real solution restores (NU1109-free), builds (`dotnet build DuoVita.slnx
+  -c Release`, 0 warnings / 0 errors) and tests green with both gates enabled; see the Issue #47
+  report for the recorded commands and the container startup probe.
 
 The workflow runs on `push` (`main`, `feature/**`), `pull_request` and `workflow_dispatch`. The
 `native-ios` job (kept small because macOS runners were billed at 10x while the repository was
@@ -910,11 +965,11 @@ self-hosted observability stack runs on the small VPS.
   in-process cold-start test does not catch this class of defect. Mitigated in PR #45 by pinning
   Relational centrally in `Directory.Packages.props` and referencing it directly from
   `DuoVita.Infrastructure` (every project whose graph contains Relational now resolves 10.0.16 and the
-  warnings are gone). Follow-ups for the backend owner: fail the build on MSB3277
-  (`-warnaserror:MSB3277`); enable `CentralPackageTransitivePinningEnabled` so a partial bump fails
-  restore with NU1109; NuGet lock files in locked mode make the resolved graph explicit and force a
-  reviewed regeneration, but a regenerated lock alone records the split instead of rejecting it - the
-  pin or the MSB3277 gate must still reject inconsistency.
+  warnings are gone). Closed in Issue #47 (see "Dependency graph gates (Issue #47)" below):
+  fail the build on MSB3277 and enable `CentralPackageTransitivePinningEnabled` so a partial bump fails
+  restore with NU1109. NuGet lock files in locked mode were evaluated and rejected: a regenerated
+  lock alone records the split instead of rejecting it, so locked mode would still need the pin or
+  the MSB3277 gate on top, while adding per-project lockfile churn to every Dependabot bump.
 - Actions are pinned to commit SHAs (Issue #40). Dependabot's major-version pull requests for
   those actions (#8, #12, #14, #15, #16) need an owner decision each; `actions/checkout` v4
   is forced to Node 24 by the runner (`##[warning]Node.js 20 is deprecated ... actions/checkout@v4`, run
