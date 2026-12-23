@@ -74,6 +74,14 @@ public sealed record ConfirmPurchaseCommand(
 public sealed record ExpirePurchaseCommand(
     [property: Id(0)] Guid PurchaseId);
 
+/// <summary>Feature #54 optional private post-completion feedback (FR-301).</summary>
+[GenerateSerializer]
+public sealed record SubmitChapterFeedbackCommand(
+    [property: Id(0)] string ActorUserName,
+    [property: Id(1)] string ActorParticipantId,
+    [property: Id(2)] string Choice,
+    [property: Id(3)] string IdempotencyKey);
+
 [GenerateSerializer]
 public sealed record WorldGrainResponse(
     [property: Id(0)] bool Succeeded,
@@ -82,7 +90,12 @@ public sealed record WorldGrainResponse(
     [property: Id(3)] string? ErrorMessage,
     [property: Id(4)] WorldDto? World,
     [property: Id(5)] PurchaseDto? Purchase,
-    [property: Id(6)] ChapterStateDto? Chapter = null);
+    [property: Id(6)] ChapterStateDto? Chapter = null,
+    [property: Id(7)] long? Seq = null,
+    // Feature #54 feedback acknowledgement: the caller's own answer state only.
+    [property: Id(8)] string? FeedbackChoice = null,
+    [property: Id(9)] long? FeedbackSubmittedAtUtcTicks = null,
+    [property: Id(10)] bool? FeedbackSupersededPrevious = null);
 
 [GenerateSerializer]
 public sealed record ChapterMembershipDto(
@@ -255,6 +268,20 @@ public sealed record WithdrawFinishCommand(
 [GenerateSerializer]
 public sealed record ExitChapterCommand(
     [property: Id(0)] string ExitedBy,
+    [property: Id(1)] long ExpectedWorldVersion,
+    [property: Id(2)] string IdempotencyKey);
+
+/// <summary>Feature #52 text message send. Validation and safety filters run inside the grain.</summary>
+[GenerateSerializer]
+public sealed record SendChapterMessageCommand(
+    [property: Id(0)] string SenderUserName,
+    [property: Id(1)] string Body,
+    [property: Id(2)] string IdempotencyKey);
+
+/// <summary>Feature #52 block action: terminal contact prevention for both participants.</summary>
+[GenerateSerializer]
+public sealed record BlockChapterCommand(
+    [property: Id(0)] string BlockedBy,
     [property: Id(1)] long ExpectedWorldVersion,
     [property: Id(2)] string IdempotencyKey);
 

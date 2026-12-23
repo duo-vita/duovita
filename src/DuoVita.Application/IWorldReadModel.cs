@@ -136,4 +136,40 @@ public interface IWorldReadModel : IChapterMembership
     Task<IReadOnlyList<PairInvitationReadView>> ListInvitationsAsync(
         string actorUserName,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Feature #52: server-authoritative message history page for one active, fully-consented,
+    /// contact-not-prevented chapter member. Returns null when the actor is an outsider, holds stale
+    /// consent/privacy, has exited, or the chapter contact is terminal (exit or block).
+    /// </summary>
+    Task<ChapterMessagesView?> ListChapterMessagesAsync(
+        string chapterId,
+        string actorUserName,
+        long afterSeq,
+        int take,
+        CancellationToken cancellationToken);
+
+    /// <summary>Admin-only report list (minimal fields; message content is not included).</summary>
+    Task<IReadOnlyList<AdminChapterReportView>> ListChapterReportsAsync(
+        string? status,
+        int take,
+        CancellationToken cancellationToken);
+
+    /// <summary>Admin-only evidence for one report plus referenced message content.</summary>
+    Task<AdminReportEvidenceView?> GetChapterReportEvidenceAsync(
+        Guid reportId,
+        CancellationToken cancellationToken);
+
+    /// <summary>Admin-only single report lookup (minimal fields, no message content).</summary>
+    Task<AdminChapterReportView?> GetChapterReportAsync(
+        Guid reportId,
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Message ids that exist in exactly this chapter. Used to validate that a report only ever
+    /// references messages of the reported chapter (no cross-chapter evidence join).
+    /// </summary>
+    Task<IReadOnlyList<Guid>> ListChapterMessageIdsAsync(
+        string chapterId,
+        CancellationToken cancellationToken);
 }

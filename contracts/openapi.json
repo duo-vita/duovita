@@ -1222,6 +1222,453 @@
         }
       ]
     },
+    "/api/chapters/{chapterId}/block": {
+      "post": {
+        "tags": [
+          "chapters"
+        ],
+        "parameters": [
+          {
+            "name": "chapterId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChapterVersionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChapterMutationView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          }
+        }
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/IdempotencyKey"
+        }
+      ]
+    },
+    "/api/chapters/{chapterId}/messages": {
+      "post": {
+        "tags": [
+          "chapters"
+        ],
+        "parameters": [
+          {
+            "name": "chapterId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendChapterMessageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChapterMessageView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "chapters"
+        ],
+        "parameters": [
+          {
+            "name": "chapterId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "afterSeq",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "take",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChapterMessagesView"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/chapters/{chapterId}/reports": {
+      "post": {
+        "tags": [
+          "chapters"
+        ],
+        "parameters": [
+          {
+            "name": "chapterId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileChapterReportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChapterReportAckView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          }
+        }
+      }
+    },
+    "/api/chapters/{chapterId}/feedback": {
+      "put": {
+        "tags": [
+          "chapters"
+        ],
+        "parameters": [
+          {
+            "name": "chapterId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitChapterFeedbackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChapterFeedbackAckView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          }
+        }
+      },
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/IdempotencyKey"
+        }
+      ]
+    },
+    "/api/progress": {
+      "get": {
+        "tags": [
+          "progression"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProgressView"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/reminders/settings": {
+      "get": {
+        "tags": [
+          "reminders"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReminderSettingsView"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "reminders"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveReminderSettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReminderSettingsView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          }
+        }
+      }
+    },
+    "/api/reminders": {
+      "get": {
+        "tags": [
+          "reminders"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ReminderItemView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/admin/pilot-report": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "parameters": [
+          {
+            "name": "fromDay",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "toDay",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PilotReportView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
     "/api/admin/worlds": {
       "get": {
         "tags": [
@@ -1246,6 +1693,145 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/admin/reports": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "take",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminChapterReportView"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/admin/reports/{reportId}/evidence": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "parameters": [
+          {
+            "name": "reportId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminReportEvidenceView"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/admin/reports/{reportId}/resolve": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "parameters": [
+          {
+            "name": "reportId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveChapterReportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminChapterReportView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       }
@@ -1323,6 +1909,121 @@
   },
   "components": {
     "schemas": {
+      "AdminChapterReportView": {
+        "required": [
+          "reportId",
+          "chapterId",
+          "reporterUserName",
+          "reporterParticipantId",
+          "reasonCode",
+          "messageIds",
+          "status",
+          "createdAtUtc",
+          "contentRetained"
+        ],
+        "type": "object",
+        "properties": {
+          "reportId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "chapterId": {
+            "type": "string"
+          },
+          "reporterUserName": {
+            "type": "string"
+          },
+          "reporterParticipantId": {
+            "type": "string"
+          },
+          "reasonCode": {
+            "type": "string"
+          },
+          "messageIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "status": {
+            "type": "string"
+          },
+          "decisionNote": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "resolvedAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "contentRetained": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AdminReportEvidenceView": {
+        "required": [
+          "reportId",
+          "chapterId",
+          "reasonCode",
+          "status",
+          "reporterUserName",
+          "createdAtUtc",
+          "referencedMessageIds",
+          "messages",
+          "contentRemoved"
+        ],
+        "type": "object",
+        "properties": {
+          "reportId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "chapterId": {
+            "type": "string"
+          },
+          "reasonCode": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "reporterUserName": {
+            "type": "string"
+          },
+          "createdAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "resolvedAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "referencedMessageIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChapterMessageView"
+            }
+          },
+          "contentRemoved": {
+            "type": "boolean"
+          }
+        }
+      },
       "AdminWorldView": {
         "required": [
           "worldId",
@@ -1462,6 +2163,30 @@
           }
         }
       },
+      "ChapterFeedbackAckView": {
+        "required": [
+          "chapterId",
+          "choice",
+          "state"
+        ],
+        "type": "object",
+        "properties": {
+          "chapterId": {
+            "type": "string"
+          },
+          "choice": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "submittedAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        }
+      },
       "ChapterFinishRequestView": {
         "required": [
           "finishRequestId",
@@ -1546,6 +2271,67 @@
             "$ref": "#/components/schemas/LocalizedName"
           },
           "thumbnailReference": {
+            "type": "string"
+          },
+          "createdAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ChapterMessagesView": {
+        "required": [
+          "chapterId",
+          "latestSeq",
+          "messages"
+        ],
+        "type": "object",
+        "properties": {
+          "chapterId": {
+            "type": "string"
+          },
+          "latestSeq": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChapterMessageView"
+            }
+          }
+        }
+      },
+      "ChapterMessageView": {
+        "required": [
+          "messageId",
+          "chapterId",
+          "seq",
+          "senderUserName",
+          "senderParticipantId",
+          "body",
+          "createdAtUtc"
+        ],
+        "type": "object",
+        "properties": {
+          "messageId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "chapterId": {
+            "type": "string"
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "senderUserName": {
+            "type": "string"
+          },
+          "senderParticipantId": {
+            "type": "string"
+          },
+          "body": {
             "type": "string"
           },
           "createdAtUtc": {
@@ -1669,6 +2455,27 @@
             "type": "string",
             "format": "date-time",
             "nullable": true
+          }
+        }
+      },
+      "ChapterReportAckView": {
+        "required": [
+          "reportId",
+          "status",
+          "createdAtUtc"
+        ],
+        "type": "object",
+        "properties": {
+          "reportId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          },
+          "createdAtUtc": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -1872,6 +2679,25 @@
       "ConfirmPurchaseRequest": {
         "type": "object",
         "additionalProperties": false
+      },
+      "FileChapterReportRequest": {
+        "required": [
+          "reasonCode"
+        ],
+        "type": "object",
+        "properties": {
+          "reasonCode": {
+            "type": "string"
+          },
+          "messageIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "nullable": true
+          }
+        }
       },
       "HealthView": {
         "required": [
@@ -2088,6 +2914,88 @@
           }
         }
       },
+      "PilotReportChoiceCountView": {
+        "required": [
+          "choice",
+          "count"
+        ],
+        "type": "object",
+        "properties": {
+          "choice": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "PilotReportEventCountView": {
+        "required": [
+          "eventName",
+          "day",
+          "count"
+        ],
+        "type": "object",
+        "properties": {
+          "eventName": {
+            "type": "string"
+          },
+          "day": {
+            "type": "string",
+            "format": "date"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "PilotReportView": {
+        "required": [
+          "fromDay",
+          "toDay",
+          "cohortSize",
+          "minimumCohortSize",
+          "belowMinimumCohort",
+          "events",
+          "feedbackChoices"
+        ],
+        "type": "object",
+        "properties": {
+          "fromDay": {
+            "type": "string",
+            "format": "date"
+          },
+          "toDay": {
+            "type": "string",
+            "format": "date"
+          },
+          "cohortSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "minimumCohortSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "belowMinimumCohort": {
+            "type": "boolean"
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PilotReportEventCountView"
+            }
+          },
+          "feedbackChoices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PilotReportChoiceCountView"
+            }
+          }
+        }
+      },
       "ProblemDetails": {
         "required": [
           "title",
@@ -2122,6 +3030,56 @@
                 "type": "string"
               }
             },
+            "nullable": true
+          }
+        }
+      },
+      "ProgressView": {
+        "required": [
+          "pairKey",
+          "sequenceId",
+          "sequenceVersion",
+          "state",
+          "messageKey"
+        ],
+        "type": "object",
+        "properties": {
+          "pairKey": {
+            "type": "string"
+          },
+          "sequenceId": {
+            "type": "string"
+          },
+          "sequenceVersion": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "state": {
+            "type": "string"
+          },
+          "messageKey": {
+            "type": "string"
+          },
+          "currentChapterId": {
+            "type": "string",
+            "nullable": true
+          },
+          "completedChapterId": {
+            "type": "string",
+            "nullable": true
+          },
+          "nextScenarioDefinitionId": {
+            "type": "string",
+            "nullable": true
+          },
+          "nextPosition": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "lastTransitionAtUtc": {
+            "type": "string",
+            "format": "date-time",
             "nullable": true
           }
         }
@@ -2252,6 +3210,112 @@
           }
         }
       },
+      "ReminderItemView": {
+        "required": [
+          "deliveryId",
+          "kind",
+          "messageKey",
+          "chapterId",
+          "pendingItemId",
+          "createdAtUtc"
+        ],
+        "type": "object",
+        "properties": {
+          "deliveryId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "messageKey": {
+            "type": "string"
+          },
+          "chapterId": {
+            "type": "string"
+          },
+          "pendingItemId": {
+            "type": "string"
+          },
+          "createdAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ReminderSettingsView": {
+        "required": [
+          "optIn",
+          "capPerPendingItem"
+        ],
+        "type": "object",
+        "properties": {
+          "optIn": {
+            "type": "boolean"
+          },
+          "ianaTimeZone": {
+            "type": "string",
+            "nullable": true
+          },
+          "quietStart": {
+            "type": "string",
+            "nullable": true
+          },
+          "quietEnd": {
+            "type": "string",
+            "nullable": true
+          },
+          "capPerPendingItem": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "ResolveChapterReportRequest": {
+        "required": [
+          "decisionNote"
+        ],
+        "type": "object",
+        "properties": {
+          "decisionNote": {
+            "type": "string"
+          }
+        }
+      },
+      "SaveReminderSettingsRequest": {
+        "required": [
+          "optIn"
+        ],
+        "type": "object",
+        "properties": {
+          "optIn": {
+            "type": "boolean"
+          },
+          "ianaTimeZone": {
+            "type": "string",
+            "nullable": true
+          },
+          "quietStart": {
+            "type": "string",
+            "nullable": true
+          },
+          "quietEnd": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "SendChapterMessageRequest": {
+        "required": [
+          "body"
+        ],
+        "type": "object",
+        "properties": {
+          "body": {
+            "type": "string"
+          }
+        }
+      },
       "SessionInfo": {
         "required": [
           "userName",
@@ -2288,7 +3352,10 @@
               "purchaseProposed",
               "purchaseConfirmed",
               "worldUpdated",
-              "chapterChanged"
+              "chapterChanged",
+              "chapterMessagePosted",
+              "progressionChanged",
+              "progressionReminderDelivered"
             ],
             "type": "string"
           },
@@ -2315,6 +3382,17 @@
           "occurredAtUtc": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "SubmitChapterFeedbackRequest": {
+        "required": [
+          "choice"
+        ],
+        "type": "object",
+        "properties": {
+          "choice": {
+            "type": "string"
           }
         }
       },
@@ -2529,6 +3607,12 @@
     },
     {
       "name": "chapters"
+    },
+    {
+      "name": "progression"
+    },
+    {
+      "name": "reminders"
     },
     {
       "name": "admin"

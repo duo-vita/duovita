@@ -6,6 +6,7 @@ using DuoVita.Api.ErrorHandling;
 using DuoVita.Api.OpenApi;
 using DuoVita.Api.Orleans;
 using DuoVita.Application;
+using DuoVita.Grains;
 using DuoVita.Infrastructure;
 using DuoVita.Infrastructure.Orleans;
 using DuoVita.Migrations;
@@ -107,6 +108,9 @@ builder.Services.AddExceptionHandler<DomainExceptionHandler>();
 builder.Services.AddSingleton<IWorldGateway, OrleansWorldGateway>();
 builder.Services.AddSingleton<SignalRWorldEventPublisher>();
 builder.Services.AddHostedService(serviceProvider => serviceProvider.GetRequiredService<SignalRWorldEventPublisher>());
+// #53: activates the singleton progression scanner grain (durable Orleans reminder) once the
+// co-hosted silo is reachable; disabled together with the scanner by Reminders:Enabled=false.
+builder.Services.AddHostedService<ProgressionScannerBootstrap>();
 
 builder.Host.UseOrleans(siloBuilder => siloBuilder.AddDuoVitaSilo(builder.Configuration));
 

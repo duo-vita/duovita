@@ -10,6 +10,12 @@
 	<AnalysisMode>Recommended</AnalysisMode>
 	<EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
 	<TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+	<!-- Issue #47 gate: C# TreatWarningsAsErrors does NOT escalate MSBuild task warnings, so the
+			 #45 EF Core Relational split shipped despite a green build (200 MSB3277 warnings in run
+			 50884009099). MSBuildWarningsAsErrors is consumed by IBuildEngine8.ShouldTreatWarningAsError
+			 and promoted to an error by the ResolveAssemblyReference task; any assembly-version
+			 conflict in the resolved graph now fails the build. -->
+	<MSBuildWarningsAsErrors>$(MSBuildWarningsAsErrors);MSB3277</MSBuildWarningsAsErrors>
 	<WarningsNotAsErrors>$(WarningsNotAsErrors);CS1591</WarningsNotAsErrors>
 	<NoWarn>$(NoWarn);CS1591;CA1848;CA1873;CA1861;CA1707</NoWarn>
 	<AccelerateBuildsInVisualStudio>true</AccelerateBuildsInVisualStudio>

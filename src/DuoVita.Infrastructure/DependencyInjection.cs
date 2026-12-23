@@ -31,6 +31,15 @@ public static class InfrastructureServiceCollectionExtensions
         services.AddScoped<IReconciliationStore, ReconciliationStore>();
         services.AddScoped<ISyntheticUserDirectory, SyntheticUserDirectory>();
         services.AddScoped<IChapterMembership, PairInvitationStore>();
+        services.AddScoped<IOperatorAuditStore, OperatorAuditStore>();
+        services.AddScoped<IChapterCommunicationRetention, Retention.ChapterCommunicationRetentionService>();
+        services.AddScoped<IMeasurementStore, MeasurementStore>();
+        services.AddScoped<IProductEventIngest, Outbox.OutboxProductEventIngest>();
+        services.AddScoped<Retention.IMeasurementRetention, Retention.MeasurementRetentionService>();
+        services.AddScoped<IProgressionStore, ProgressionStore>();
+        services.AddScoped<IProgressionReadModel, ProgressionReadModel>();
+        services.AddHostedService<Retention.RetentionSweepHostedService>();
+        services.AddHostedService<Retention.MeasurementRetentionSweepHostedService>();
 
         services.AddSingleton<IEventBus, InProcessEventBus>();
         services.AddSingleton<IWorldEventPublisher, EventBusWorldEventPublisher>();

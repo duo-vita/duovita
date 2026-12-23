@@ -99,6 +99,28 @@ public sealed record ExitChapterCommand(
     long ExpectedVersion,
     string IdempotencyKey);
 
+/// <summary>Feature #52 text message send; validation and filters run server-side in the grain.</summary>
+public sealed record SendChapterMessageCommand(
+    string ActorUserName,
+    string Body,
+    string IdempotencyKey);
+
+/// <summary>Feature #52 block action: terminal contact prevention for both participants.</summary>
+public sealed record BlockChapterCommand(
+    string ActorUserName,
+    long ExpectedVersion,
+    string IdempotencyKey);
+
+/// <summary>
+/// #54 optional private feedback. The grain re-validates completion state, membership and
+/// contact prevention; "skip" never reaches storage.
+/// </summary>
+public sealed record SubmitChapterFeedbackCommand(
+    string ActorUserName,
+    string ActorParticipantId,
+    string Choice,
+    string IdempotencyKey);
+
 public sealed record WorldGatewayResponse(
     bool Succeeded,
     int StatusCode,
@@ -125,6 +147,19 @@ public sealed record ChapterGatewayResponse(
     DomainErrorCode? ErrorCode,
     string? ErrorMessage,
     long? Version);
+
+/// <summary>
+/// Result of a feedback submission: the caller's own acknowledgement state only (FR-301/302). The
+/// partner's answer never appears anywhere in the API surface.
+/// </summary>
+public sealed record ChapterFeedbackGatewayResponse(
+    bool Succeeded,
+    int StatusCode,
+    DomainErrorCode? ErrorCode,
+    string? ErrorMessage,
+    string? Choice = null,
+    DateTimeOffset? SubmittedAtUtc = null,
+    bool SupersededPreviousAnswer = false);
 
 /// <summary>
 /// Application-level gateway to the world grain. The API implements it with Orleans; tests may use
@@ -211,6 +246,25 @@ public interface IWorldGateway : IChapterMembership
         string chapterId,
         ExitChapterCommand command,
         CancellationToken cancellationToken) => UnsupportedChapterOperationAsync<ChapterGatewayResponse>();
+
+    /// <summary>Feature #52: sends one text message; Version carries the authoritative message seq.</summary>
+    Task<ChapterGatewayResponse> SendChapterMessageAsync(
+        string chapterId,
+        SendChapterMessageCommand command,
+        CancellationToken cancellationToken) => UnsupportedChapterOperationAsync<ChapterGatewayResponse>();
+
+    /// <summary>Feature #52: block action; terminal contact prevention for both participants.</summary>
+    Task<ChapterGatewayResponse> BlockChapterAsync(
+        string chapterId,
+        BlockChapterCommand command,
+        CancellationToken cancellationToken) => UnsupportedChapterOperationAsync<ChapterGatewayResponse>();
+
+    /// <summary>Feature #54: optional private post-completion feedback (validated in the grain).</summary>
+    Task<ChapterFeedbackGatewayResponse> SubmitChapterFeedbackAsync(
+        string chapterId,
+        SubmitChapterFeedbackCommand command,
+        CancellationToken cancellationToken) => Task.FromException<ChapterFeedbackGatewayResponse>(new NotSupportedException(
+            "The chapter grain operation is not implemented by this gateway yet."));
 
     private static Task<TResult> UnsupportedChapterOperationAsync<TResult>() =>
         Task.FromException<TResult>(new NotSupportedException(

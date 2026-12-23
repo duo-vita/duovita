@@ -87,7 +87,8 @@ public sealed class WorldStateStore(DuoVitaDbContext dbContext) : IWorldStateSto
             entity.Keepsake is null ? null : ToDomainKeepsake(entity.Keepsake),
             entity.CompletedAtUtc,
             entity.EndedAtUtc,
-            entity.EndedByParticipantId);
+            entity.EndedByParticipantId,
+            entity.ContactPreventedAtUtc);
     }
 
     public async Task<IdempotencyRecord?> FindIdempotencyAsync(
@@ -175,6 +176,7 @@ public sealed class WorldStateStore(DuoVitaDbContext dbContext) : IWorldStateSto
             entity.CompletedAtUtc = commit.World.CompletedAtUtc;
             entity.EndedAtUtc = commit.World.EndedAtUtc;
             entity.EndedByParticipantId = commit.World.EndedByParticipantId;
+            entity.ContactPreventedAtUtc = commit.World.ContactPreventedUtc;
 
             SynchronizeMemberships(entity, commit.World);
             SynchronizeInventory(entity, commit.World.Inventory);
@@ -254,6 +256,221 @@ public sealed class WorldStateStore(DuoVitaDbContext dbContext) : IWorldStateSto
     private static bool IsSameRequest(IdempotencyRecord existing, IdempotencyRecord candidate) =>
         string.Equals(existing.Actor, candidate.Actor, StringComparison.Ordinal)
         && string.Equals(existing.RequestFingerprint, candidate.RequestFingerprint, StringComparison.Ordinal);
+
+    /// <summary>
+    /// Atomic chapter message insert (FR-104, FR-105, FR-107): message row, idempotency entry and
+    /// outbox event in one transaction, with the terminal-contact state re-checked under the same
+    /// transaction so a block/exit racing an in-flight send deterministically rejects the send.
+    /// </summary>
+    public async Task<ChapterMessageCommitResult> CommitChapterMessageAsync(
+        ChapterMessageCommit commit,
+        CancellationToken cancellationToken)
+    {
+        const string operation = ChapterCommunicationOperations.SendMessage;
+        dbContext.ChangeTracker.Clear();
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(
+            System.Data.IsolationLevel.ReadCommitted,
+            cancellationToken);
+
+        try
+        {
+            var candidateRecord = new IdempotencyRecord(
+                commit.Message.ChapterId,
+                operation,
+                commit.IdempotencyKey,
+                commit.Message.SenderUserName,
+                commit.RequestFingerprint,
+                string.Empty,
+                201,
+                commit.Message.CreatedAtUtc);
+            var duplicate = await FindIdempotencyAsync(
+                commit.Message.ChapterId,
+                operation,
+                commit.IdempotencyKey,
+                cancellationToken);
+            if (duplicate is not null)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                if (IsSameRequest(duplicate, candidateRecord) &&
+                    long.TryParse(duplicate.ResponseJson, out var replayedSeq))
+                {
+                    return new ChapterMessageCommitResult(ChapterMessageCommitStatus.Replayed, replayedSeq);
+                }
+
+                return new ChapterMessageCommitResult(ChapterMessageCommitStatus.IdempotencyConflict, null);
+            }
+
+            // Commit-time contact prevention: authoritative even if the grain's earlier check aged.
+            var contactPrevented = await dbContext.Worlds
+                .AsNoTracking()
+                .Where(world => world.WorldId == commit.Message.ChapterId)
+                .Select(world => world.Lifecycle == "ended" || world.ContactPreventedAtUtc != null)
+                .SingleOrDefaultAsync(cancellationToken);
+            if (contactPrevented)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return new ChapterMessageCommitResult(ChapterMessageCommitStatus.ContactPrevented, null);
+            }
+
+            var latestSeq = await dbContext.ChapterMessages
+                .Where(message => message.WorldId == commit.Message.ChapterId)
+                .Select(message => (long?)message.Seq)
+                .MaxAsync(cancellationToken) ?? 0;
+            var seq = latestSeq + 1;
+
+            dbContext.ChapterMessages.Add(new ChapterMessageEntity
+            {
+                MessageId = commit.Message.MessageId,
+                WorldId = commit.Message.ChapterId,
+                Seq = seq,
+                SenderUserName = commit.Message.SenderUserName,
+                SenderParticipantId = commit.Message.SenderParticipantId,
+                Body = commit.Message.Body,
+                CreatedAtUtc = commit.Message.CreatedAtUtc,
+            });
+            dbContext.IdempotencyKeys.Add(new IdempotencyEntity
+            {
+                WorldId = commit.Message.ChapterId,
+                Operation = operation,
+                Key = commit.IdempotencyKey,
+                Actor = commit.Message.SenderUserName,
+                RequestFingerprint = commit.RequestFingerprint,
+                ResponseJson = seq.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                StatusCode = 201,
+                CreatedAtUtc = commit.Message.CreatedAtUtc,
+            });
+            if (commit.OutboxEvent is not null)
+            {
+                dbContext.OutboxEvents.Add(new OutboxEventEntity
+                {
+                    EventId = commit.OutboxEvent.EventId,
+                    WorldId = commit.OutboxEvent.WorldId,
+                    Type = commit.OutboxEvent.Type,
+                    PayloadJson = commit.OutboxEvent.PayloadJson,
+                    OccurredAtUtc = commit.OutboxEvent.OccurredAtUtc,
+                    CreatedAtUtc = commit.OutboxEvent.OccurredAtUtc,
+                    Attempts = 0,
+                });
+            }
+
+            await dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            dbContext.ChangeTracker.Clear();
+            return new ChapterMessageCommitResult(ChapterMessageCommitStatus.Committed, seq);
+        }
+        catch (DbUpdateException exception) when (IsUniqueViolation(exception) && IsIdempotencyViolation(exception))
+        {
+            await TryRollbackAsync(transaction, cancellationToken);
+            dbContext.ChangeTracker.Clear();
+            var existing = await FindIdempotencyAsync(
+                commit.Message.ChapterId,
+                operation,
+                commit.IdempotencyKey,
+                cancellationToken);
+            if (existing is not null &&
+                IsSameRequest(existing, new IdempotencyRecord(
+                    commit.Message.ChapterId, operation, commit.IdempotencyKey,
+                    commit.Message.SenderUserName, commit.RequestFingerprint, string.Empty, 201,
+                    commit.Message.CreatedAtUtc)) &&
+                long.TryParse(existing.ResponseJson, out var replayedSeq))
+            {
+                return new ChapterMessageCommitResult(ChapterMessageCommitStatus.IdempotencyConflict, replayedSeq);
+            }
+
+            return new ChapterMessageCommitResult(ChapterMessageCommitStatus.IdempotencyConflict, null);
+        }
+        catch
+        {
+            await TryRollbackAsync(transaction, cancellationToken);
+            dbContext.ChangeTracker.Clear();
+            throw;
+        }
+    }
+
+    public async Task<bool> CommitChapterReportAsync(
+        ChapterReportRecord report,
+        int rateLimit,
+        TimeSpan rateLimitWindow,
+        CancellationToken cancellationToken)
+    {
+        dbContext.ChangeTracker.Clear();
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(
+            System.Data.IsolationLevel.ReadCommitted,
+            cancellationToken);
+
+        try
+        {
+            var windowStart = report.CreatedAtUtc - rateLimitWindow;
+            var filedInWindow = await dbContext.ChapterReports
+                .Where(candidate => candidate.ReporterUserName == report.ReporterUserName &&
+                                    candidate.WorldId == report.ChapterId &&
+                                    candidate.CreatedAtUtc >= windowStart)
+                .CountAsync(cancellationToken);
+            if (filedInWindow >= Math.Max(1, rateLimit))
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return false;
+            }
+
+            dbContext.ChapterReports.Add(new ChapterReportEntity
+            {
+                ReportId = report.ReportId,
+                WorldId = report.ChapterId,
+                ReporterUserName = report.ReporterUserName,
+                ReporterParticipantId = report.ReporterParticipantId,
+                ReasonCode = report.ReasonCode,
+                MessageIdsJson = JsonSerializer.Serialize(report.MessageIds, JsonOptions),
+                Status = "submitted",
+                CreatedAtUtc = report.CreatedAtUtc,
+            });
+            await dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            dbContext.ChangeTracker.Clear();
+            return true;
+        }
+        catch
+        {
+            await TryRollbackAsync(transaction, cancellationToken);
+            dbContext.ChangeTracker.Clear();
+            throw;
+        }
+    }
+
+    public async Task<bool> ResolveChapterReportAsync(
+        ChapterReportResolution resolution,
+        CancellationToken cancellationToken)
+    {
+        dbContext.ChangeTracker.Clear();
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(
+            System.Data.IsolationLevel.ReadCommitted,
+            cancellationToken);
+
+        try
+        {
+            var report = await dbContext.ChapterReports
+                .SingleOrDefaultAsync(candidate => candidate.ReportId == resolution.ReportId, cancellationToken);
+            if (report is null || !string.Equals(report.Status, "submitted", StringComparison.Ordinal))
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return false;
+            }
+
+            report.Status = "resolved";
+            report.DecisionNote = resolution.DecisionNote;
+            report.ResolvedBy = resolution.AdminUserName;
+            report.ResolvedAtUtc = resolution.ResolvedAtUtc;
+            await dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            dbContext.ChangeTracker.Clear();
+            return true;
+        }
+        catch
+        {
+            await TryRollbackAsync(transaction, cancellationToken);
+            dbContext.ChangeTracker.Clear();
+            throw;
+        }
+    }
 
     private static void SynchronizeInventory(WorldEntity entity, IReadOnlyDictionary<string, int> inventory)
     {

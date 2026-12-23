@@ -24,6 +24,9 @@ interface ChapterShellProps {
 	readonly support?: ReactNode;
 	readonly focusVersion?: number | string;
 	readonly isBusy?: boolean;
+	/** Feature #52: block action availability (terminal contact prevention). */
+	readonly canBlock?: boolean;
+	readonly onBlockConfirmed?: () => void;
 	readonly onRefresh: () => void;
 	readonly onPause: () => void;
 	readonly onLeaveConfirmed: () => void;
@@ -42,6 +45,8 @@ export function ChapterShell({
 	support,
 	focusVersion,
 	isBusy = false,
+	canBlock,
+	onBlockConfirmed,
 	onRefresh,
 	onPause,
 	onLeaveConfirmed
@@ -82,7 +87,14 @@ export function ChapterShell({
 					<Button variant="secondary" onClick={onRefresh} disabled={isBusy} className="min-w-0">
 						{t(keys.refresh)}
 					</Button>
-					<SafetyMenu onPause={onPause} onLeaveConfirmed={onLeaveConfirmed} isBusy={isBusy} isReadOnly={readOnly} />
+					<SafetyMenu
+						onPause={onPause}
+						onLeaveConfirmed={onLeaveConfirmed}
+						isBusy={isBusy}
+						isReadOnly={readOnly}
+						canBlock={canBlock}
+						onBlockConfirmed={onBlockConfirmed}
+					/>
 				</div>
 			</header>
 

@@ -217,6 +217,130 @@ public static class ChapterEndpoints
 				.Produces<ChapterMutationView>(StatusCodes.Status200OK)
 				.ProducesChapterCommandErrors();
 
+				api.MapPost("/chapters/{chapterId}/block", async (
+						string chapterId,
+						[FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+						[FromBody] ChapterVersionRequest request,
+						WorldService worldService,
+						HttpContext httpContext,
+						CancellationToken cancellationToken) =>
+				{
+						var version = await worldService.BlockChapterAsync(
+								chapterId,
+								request.ExpectedVersion,
+								SessionContextFactory.Create(httpContext),
+								idempotencyKey,
+								cancellationToken);
+						return Results.Json(new ChapterMutationView(version));
+				})
+				.RequireAuthorization()
+				.WithTags("chapters")
+				.Produces<ChapterMutationView>(StatusCodes.Status200OK)
+				.ProducesChapterCommandErrors();
+
+				api.MapPost("/chapters/{chapterId}/messages", async (
+						string chapterId,
+						[FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+						[FromBody] SendChapterMessageRequest request,
+						WorldService worldService,
+						HttpContext httpContext,
+						CancellationToken cancellationToken) =>
+				{
+						var message = await worldService.SendChapterMessageAsync(
+								chapterId,
+								request.Body,
+								SessionContextFactory.Create(httpContext),
+								idempotencyKey,
+								cancellationToken);
+						return Results.Json(message, statusCode: StatusCodes.Status201Created);
+				})
+				.RequireAuthorization()
+				.WithTags("chapters")
+				.Produces<ChapterMessageView>(StatusCodes.Status201Created)
+				.Produces<ProblemDetails>(StatusCodes.Status400BadRequest)
+				.Produces<ProblemDetails>(StatusCodes.Status401Unauthorized)
+				.Produces<ProblemDetails>(StatusCodes.Status403Forbidden)
+				.Produces<ProblemDetails>(StatusCodes.Status404NotFound)
+				.Produces<ProblemDetails>(StatusCodes.Status409Conflict);
+
+				api.MapGet("/chapters/{chapterId}/messages", async (
+						string chapterId,
+						[FromQuery] long? afterSeq,
+						[FromQuery] int? take,
+						WorldService worldService,
+						HttpContext httpContext,
+						CancellationToken cancellationToken) =>
+				{
+						var page = await worldService.ListChapterMessagesAsync(
+								chapterId,
+								afterSeq ?? 0,
+								take ?? 100,
+								SessionContextFactory.Create(httpContext),
+								cancellationToken);
+						// Outsiders, stale-consent members, exited and blocked participants all receive the
+						// same definitive 403: no information about chapter state is revealed.
+						return page is null
+								? Results.Problem(statusCode: StatusCodes.Status403Forbidden, title: "Forbidden", detail: "Chapter communication is not available.")
+								: Results.Json(page);
+				})
+				.RequireAuthorization()
+				.WithTags("chapters")
+				.Produces<ChapterMessagesView>(StatusCodes.Status200OK)
+				.Produces<ProblemDetails>(StatusCodes.Status401Unauthorized)
+				.Produces<ProblemDetails>(StatusCodes.Status403Forbidden)
+				.Produces<ProblemDetails>(StatusCodes.Status404NotFound);
+
+				api.MapPost("/chapters/{chapterId}/reports", async (
+						string chapterId,
+						[FromBody] FileChapterReportRequest request,
+						ChapterReportService reports,
+						HttpContext httpContext,
+						CancellationToken cancellationToken) =>
+				{
+						var ack = await reports.FileAsync(
+								chapterId,
+								request.ReasonCode,
+								request.MessageIds,
+								SessionContextFactory.Create(httpContext),
+								cancellationToken);
+						return Results.Json(ack, statusCode: StatusCodes.Status201Created);
+				})
+				.RequireAuthorization()
+				.WithTags("chapters")
+				.Produces<ChapterReportAckView>(StatusCodes.Status201Created)
+				.Produces<ProblemDetails>(StatusCodes.Status400BadRequest)
+				.Produces<ProblemDetails>(StatusCodes.Status401Unauthorized)
+				.Produces<ProblemDetails>(StatusCodes.Status403Forbidden)
+				.Produces<ProblemDetails>(StatusCodes.Status404NotFound)
+				.Produces<ProblemDetails>(StatusCodes.Status409Conflict);
+
+				api.MapPut("/chapters/{chapterId}/feedback", async (
+						string chapterId,
+						[FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
+						[FromBody] SubmitChapterFeedbackRequest request,
+						WorldService worldService,
+						HttpContext httpContext,
+						CancellationToken cancellationToken) =>
+				{
+						// #54 (FR-301/302): optional, private, non-blocking. The ack echoes only the
+						// caller's own answer state; no endpoint ever returns the partner's answer.
+						var ack = await worldService.SubmitChapterFeedbackAsync(
+								chapterId,
+								request.Choice,
+								SessionContextFactory.Create(httpContext),
+								idempotencyKey,
+								cancellationToken);
+						return Results.Json(ack);
+				})
+				.RequireAuthorization()
+				.WithTags("chapters")
+				.Produces<ChapterFeedbackAckView>(StatusCodes.Status200OK)
+				.Produces<ProblemDetails>(StatusCodes.Status400BadRequest)
+				.Produces<ProblemDetails>(StatusCodes.Status401Unauthorized)
+				.Produces<ProblemDetails>(StatusCodes.Status403Forbidden)
+				.Produces<ProblemDetails>(StatusCodes.Status404NotFound)
+				.Produces<ProblemDetails>(StatusCodes.Status409Conflict);
+
 				return api;
 		}
 
@@ -358,6 +482,7 @@ public static class ChapterEndpoints
 				}
 
 				actions.Add(ChapterActionNames.Exit);
+				actions.Add(ChapterActionNames.Block);
 				var pendingProposal = chapter.Proposals.FirstOrDefault(proposal => proposal.Status == "pending");
 				var pendingFinish = chapter.FinishRequest?.Status == "pending";
 				if (chapter.Lifecycle is "arrival" or "wishes" && chapter.Self.Wish?.Status != "submitted")

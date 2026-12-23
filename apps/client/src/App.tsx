@@ -11,6 +11,7 @@ import { NotFoundPage } from './pages/NotFoundPage';
 import { PairInvitationPage } from './pages/PairInvitationPage';
 import { FirstHomeChapterPage } from './pages/FirstHomeChapterPage';
 import { ChapterEndedPage } from './pages/ChapterEndedPage';
+import { ReminderSettingsPage } from './pages/ReminderSettingsPage';
 import { WorldRoomPage } from './pages/WorldRoomPage';
 import { WorldsPage } from './pages/WorldsPage';
 
@@ -84,6 +85,7 @@ export function AppRouter() {
               { path: 'pair-invitations/:invitationId', element: <PairInvitationPage /> },
               { path: 'chapters/:chapterId', element: <FirstHomeChapterPage /> },
               { path: 'chapters/:chapterId/ended', element: <ChapterEndedPage /> },
+              { path: 'reminders/settings', element: <ReminderSettingsPage /> },
               { path: '*', element: <NotFoundPage /> }
             ]
           }

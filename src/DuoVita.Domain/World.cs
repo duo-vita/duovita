@@ -134,6 +134,12 @@ public sealed class World
     public DateTimeOffset? EndedAtUtc { get; private set; }
     public string? EndedByParticipantId { get; private set; }
 
+    /// <summary>
+    /// Terminal-contact prevention flag (#52): set by a terminal exit and by the block action. Once
+    /// set, every chapter read/write/subscription path must reject both former participants.
+    /// </summary>
+    public DateTimeOffset? ContactPreventedUtc { get; private set; }
+
     public static World Create(
         string worldId,
         IReadOnlyList<Participant> participants,
@@ -253,7 +259,8 @@ public sealed class World
         ChapterKeepsake? keepsake,
         DateTimeOffset? completedAtUtc,
         DateTimeOffset? endedAtUtc,
-        string? endedByParticipantId)
+        string? endedByParticipantId,
+        DateTimeOffset? contactPreventedUtc = null)
     {
         ArgumentNullException.ThrowIfNull(scenario);
         ValidateChapterMemberships(memberships, allowExited: true);
@@ -307,6 +314,7 @@ public sealed class World
         world.CompletedAtUtc = completedAtUtc;
         world.EndedAtUtc = endedAtUtc;
         world.EndedByParticipantId = endedByParticipantId;
+        world.ContactPreventedUtc = contactPreventedUtc;
         world.ValidateRestoredChapterState();
         return world;
     }
@@ -870,8 +878,46 @@ public sealed class World
         EndedAtUtc = now;
         EndedByParticipantId = membership.ParticipantId;
         Lifecycle = ChapterLifecycle.Ended;
+        ContactPreventedUtc = now;
         BumpVersion();
     }
+
+    /// <summary>
+    /// Block action (#52): terminal for BOTH participants. Like a terminal exit it stops every
+    /// send/read/subscription immediately and is non-punishing beyond contact prevention itself.
+    /// </summary>
+    public void BlockChapter(string actor, long expectedWorldVersion, DateTimeOffset now)
+    {
+        var membership = EnsureChapterActor(actor, expectedWorldVersion);
+        if (ContactPreventedUtc is not null || Lifecycle is ChapterLifecycle.Completed or ChapterLifecycle.Ended)
+        {
+            throw new DomainException(DomainErrorCode.Conflict, "The chapter's contact is already terminal.");
+        }
+
+        if (PendingChapterProposal is { } pending)
+        {
+            ResolveChapterProposal(pending, ProposalStatus.Cancelled, membership.UserName, now);
+        }
+
+        if (FinishRequest?.Status == FinishRequestStatus.Pending)
+        {
+            FinishRequest = FinishRequest.Cancel(now);
+        }
+
+        // The blocker becomes a former participant exactly like in a terminal exit; the partner keeps
+        // their membership row but loses every contact path through the terminal-contact flag.
+        var membershipIndex = _memberships.FindIndex(member => member.ParticipantId == membership.ParticipantId);
+        _memberships[membershipIndex] = membership.Exit(now);
+        EndedAtUtc = now;
+        EndedByParticipantId = membership.ParticipantId;
+        Lifecycle = ChapterLifecycle.Ended;
+        ContactPreventedUtc = now;
+        BumpVersion();
+    }
+
+    /// <summary>True once terminal contact prevention applies (exit or block), for both participants.</summary>
+    public bool IsContactPrevented =>
+        ContactPreventedUtc is not null || Lifecycle is ChapterLifecycle.Ended;
 
     // Short aliases keep chapter command naming role-specific without changing 001 overloads.
     public WishSubmission SubmitWishes(string actor, WishSubmission draft, long expectedVersion, DateTimeOffset now) =>

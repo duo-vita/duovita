@@ -14,6 +14,8 @@ public sealed class WorldReadModel(DuoVitaDbContext dbContext) : IWorldReadModel
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
+    private const int MaxHistoryPageSize = 200;
+
     public async Task<IReadOnlyList<WorldView>> ListWorldsAsync(
         string userName,
         bool isAdmin,
@@ -47,7 +49,8 @@ public sealed class WorldReadModel(DuoVitaDbContext dbContext) : IWorldReadModel
                   participant.PrivacyAcknowledged == true &&
                   participant.ParticipantId != null &&
                   participant.JoinedAtUtc != null &&
-                  participant.ExitedAtUtc == null))));
+                  participant.ExitedAtUtc == null &&
+                  world.ContactPreventedAtUtc == null))));
         }
 
         var worlds = await query.OrderBy(world => world.WorldId).ToListAsync(cancellationToken);
@@ -111,7 +114,8 @@ public sealed class WorldReadModel(DuoVitaDbContext dbContext) : IWorldReadModel
               participant.PrivacyAcknowledged == true &&
               participant.ParticipantId != null &&
               participant.JoinedAtUtc != null &&
-              participant.ExitedAtUtc == null))))
+              participant.ExitedAtUtc == null &&
+              world.ContactPreventedAtUtc == null))))
         .OrderBy(world => world.WorldId)
         .Select(world => world.WorldId)
         .ToListAsync(cancellationToken);
@@ -179,6 +183,12 @@ public sealed class WorldReadModel(DuoVitaDbContext dbContext) : IWorldReadModel
                 cancellationToken);
 
         if (world is null || string.Equals(world.Lifecycle, "ended", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        // Terminal-contact prevention (exit or block) hides the chapter from both former participants.
+        if (world.ContactPreventedAtUtc is not null)
         {
             return null;
         }
@@ -289,6 +299,226 @@ public sealed class WorldReadModel(DuoVitaDbContext dbContext) : IWorldReadModel
             invitation.ResolvedAtUtc,
             invitation.CreatedWorldId))
         .ToListAsync(cancellationToken);
+
+    /// <summary>
+    /// Feature #52 message history. One query applies the same strict predicate as the chapter read
+    /// (active membership, current consent/privacy, acknowledgements, no exit) plus terminal-contact
+    /// prevention, so outsiders, stale-consent members, exited and blocked participants all receive
+    /// the same definitive null (403 parity).
+    /// </summary>
+    public async Task<ChapterMessagesView?> ListChapterMessagesAsync(
+        string chapterId,
+        string actorUserName,
+        long afterSeq,
+        int take,
+        CancellationToken cancellationToken)
+    {
+        var permitted = await dbContext.Worlds
+            .AsNoTracking()
+            .Where(world => world.WorldId == chapterId &&
+                            world.ScenarioDefinitionId != null &&
+                            world.Lifecycle != "ended" &&
+                            world.ContactPreventedAtUtc == null &&
+                            world.Participants.Any(participant =>
+                                participant.UserName == actorUserName &&
+                                participant.MembershipStatus == "active" &&
+                                participant.ActiveConsentVersion == PairInvitationService.ActiveConsentVersion &&
+                                participant.PrivacyVersion == PairInvitationService.CurrentPrivacyVersion &&
+                                participant.AdultConfirmed == true &&
+                                participant.PrivacyAcknowledged == true &&
+                                participant.ParticipantId != null &&
+                                participant.JoinedAtUtc != null &&
+                                participant.ExitedAtUtc == null))
+            .AnyAsync(cancellationToken);
+        if (!permitted)
+        {
+            return null;
+        }
+
+        var latestSeq = await dbContext.ChapterMessages
+            .Where(message => message.WorldId == chapterId)
+            .Select(message => (long?)message.Seq)
+            .MaxAsync(cancellationToken) ?? 0;
+        var messages = await dbContext.ChapterMessages
+            .AsNoTracking()
+            .Where(message => message.WorldId == chapterId && message.Seq > afterSeq)
+            .OrderBy(message => message.Seq)
+            .Take(Math.Clamp(take, 1, MaxHistoryPageSize))
+            .Select(message => new ChapterMessageView(
+                message.MessageId,
+                message.WorldId,
+                message.Seq,
+                message.SenderUserName,
+                message.SenderParticipantId,
+                message.Body,
+                message.CreatedAtUtc))
+            .ToListAsync(cancellationToken);
+
+        return new ChapterMessagesView(chapterId, latestSeq, messages);
+    }
+
+    /// <summary>Admin report list: minimal fields only, never message content (FR-109, FR-110).</summary>
+    public async Task<IReadOnlyList<AdminChapterReportView>> ListChapterReportsAsync(
+        string? status,
+        int take,
+        CancellationToken cancellationToken)
+    {
+        var query = dbContext.ChapterReports.AsNoTracking().AsQueryable();
+        if (!string.IsNullOrWhiteSpace(status))
+        {
+            query = query.Where(report => report.Status == status);
+        }
+
+        var reports = await query
+            .OrderByDescending(report => report.CreatedAtUtc)
+            .ThenByDescending(report => report.ReportId)
+            .Take(Math.Clamp(take, 1, MaxHistoryPageSize))
+            .ToListAsync(cancellationToken);
+
+        var referencedIds = reports
+            .SelectMany(ToReportMessageIds)
+            .Distinct()
+            .ToList();
+        // Defense in depth: a message counts as retained for a report only when it still exists in
+        // that report's OWN chapter. Stale or foreign ids can never render another chapter's content.
+        var retainedKeys = referencedIds.Count == 0
+            ? []
+            : (await dbContext.ChapterMessages
+                .AsNoTracking()
+                .Where(message => referencedIds.Contains(message.MessageId))
+                .Select(message => new { message.MessageId, message.WorldId })
+                .ToListAsync(cancellationToken))
+            .Select(row => (row.WorldId, row.MessageId))
+            .ToHashSet();
+
+        return reports
+            .Select(report => new AdminChapterReportView(
+                report.ReportId,
+                report.WorldId,
+                report.ReporterUserName,
+                report.ReporterParticipantId,
+                report.ReasonCode,
+                ToReportMessageIds(report),
+                report.Status,
+                report.DecisionNote,
+                report.CreatedAtUtc,
+                report.ResolvedAtUtc,
+                ContentRetained: ToReportMessageIds(report)
+                    .All(id => retainedKeys.Contains((report.WorldId, id)))))
+            .ToList();
+    }
+
+    public async Task<AdminChapterReportView?> GetChapterReportAsync(
+        Guid reportId,
+        CancellationToken cancellationToken)
+    {
+        var report = await dbContext.ChapterReports
+            .AsNoTracking()
+            .SingleOrDefaultAsync(candidate => candidate.ReportId == reportId, cancellationToken);
+        return report is null
+            ? null
+            : (await MapChapterReportsAsync([report], cancellationToken)).Single();
+    }
+
+    /// <summary>
+    /// Maps report rows to their admin views: the retained-evidence join is scoped to each report's
+    /// OWN chapter, so stored records with stale or foreign ids never render foreign content.
+    /// </summary>
+    private async Task<IReadOnlyList<AdminChapterReportView>> MapChapterReportsAsync(
+        List<ChapterReportEntity> reports,
+        CancellationToken cancellationToken)
+    {
+        var referencedIds = reports
+            .SelectMany(ToReportMessageIds)
+            .Distinct()
+            .ToList();
+        var retainedKeys = referencedIds.Count == 0
+            ? []
+            : (await dbContext.ChapterMessages
+                .AsNoTracking()
+                .Where(message => referencedIds.Contains(message.MessageId))
+                .Select(message => new { message.MessageId, message.WorldId })
+                .ToListAsync(cancellationToken))
+            .Select(row => (row.WorldId, row.MessageId))
+            .ToHashSet();
+
+        return reports
+            .Select(report => new AdminChapterReportView(
+                report.ReportId,
+                report.WorldId,
+                report.ReporterUserName,
+                report.ReporterParticipantId,
+                report.ReasonCode,
+                ToReportMessageIds(report),
+                report.Status,
+                report.DecisionNote,
+                report.CreatedAtUtc,
+                report.ResolvedAtUtc,
+                ContentRetained: ToReportMessageIds(report)
+                    .All(id => retainedKeys.Contains((report.WorldId, id)))))
+            .ToList();
+    }
+
+    /// <summary>
+    /// Audited evidence for one report: referenced message content plus the minimal record. When any
+    /// referenced message is no longer retained (retention or chapter deletion), ContentRemoved
+    /// marks the record instead of leaving dangling references.
+    /// </summary>
+    public async Task<AdminReportEvidenceView?> GetChapterReportEvidenceAsync(
+        Guid reportId,
+        CancellationToken cancellationToken)
+    {
+        var report = await dbContext.ChapterReports
+            .AsNoTracking()
+            .SingleOrDefaultAsync(candidate => candidate.ReportId == reportId, cancellationToken);
+        if (report is null)
+        {
+            return null;
+        }
+
+        var referencedIds = ToReportMessageIds(report);
+        // Defense in depth: never render content stored under another chapter's id, even if a stale
+        // or foreign report record references it - such references surface as ContentRemoved.
+        var messages = referencedIds.Count == 0
+            ? []
+            : await dbContext.ChapterMessages
+                .AsNoTracking()
+                .Where(message => referencedIds.Contains(message.MessageId) &&
+                                  message.WorldId == report.WorldId)
+                .OrderBy(message => message.Seq)
+                .Select(message => new ChapterMessageView(
+                    message.MessageId,
+                    message.WorldId,
+                    message.Seq,
+                    message.SenderUserName,
+                    message.SenderParticipantId,
+                    message.Body,
+                    message.CreatedAtUtc))
+                .ToListAsync(cancellationToken);
+
+        return new AdminReportEvidenceView(
+            report.ReportId,
+            report.WorldId,
+            report.ReasonCode,
+            report.Status,
+            report.ReporterUserName,
+            report.CreatedAtUtc,
+            report.ResolvedAtUtc,
+            referencedIds,
+            messages,
+            ContentRemoved: messages.Count < referencedIds.Count);
+    }
+
+    public async Task<IReadOnlyList<Guid>> ListChapterMessageIdsAsync(
+        string chapterId,
+        CancellationToken cancellationToken) => await dbContext.ChapterMessages
+        .AsNoTracking()
+        .Where(message => message.WorldId == chapterId)
+        .Select(message => message.MessageId)
+        .ToListAsync(cancellationToken);
+
+    private static List<Guid> ToReportMessageIds(ChapterReportEntity report) =>
+        JsonSerializer.Deserialize<List<Guid>>(report.MessageIdsJson, JsonOptions) ?? [];
 
     /// <summary>One query for every world in the request, grouped by world and ordered by creation time.</summary>
     private async Task<Dictionary<string, List<PurchaseEntity>>> LoadPurchasesAsync(

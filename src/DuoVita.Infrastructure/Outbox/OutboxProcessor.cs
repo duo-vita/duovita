@@ -46,6 +46,7 @@ public sealed class OutboxProcessor(
     {
         await using var scope = serviceScopeFactory.CreateAsyncScope();
         var store = scope.ServiceProvider.GetRequiredService<IOutboxStore>();
+        var ingest = scope.ServiceProvider.GetRequiredService<IProductEventIngest>();
         var current = options.CurrentValue;
 
         IReadOnlyList<OutboxEventRecord> events;
@@ -71,6 +72,10 @@ public sealed class OutboxProcessor(
                     await store.MarkFailedAsync(outboxEvent.EventId, "Outbox payload was not a SignalRWorldEvent.", cancellationToken);
                     continue;
                 }
+
+                // #54: the same outbox row feeds the product event vocabulary. Idempotent per event id,
+                // so relay replays never double-count; unmapped types are never emitted (FR-303/305).
+                await ingest.IngestAsync(outboxEvent, cancellationToken);
 
                 await publisher.PublishAsync(payload, cancellationToken);
                 await store.MarkPublishedAsync(outboxEvent.EventId, cancellationToken);

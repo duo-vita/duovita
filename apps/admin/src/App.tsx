@@ -7,6 +7,7 @@ import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { AdminLoginPage } from './pages/AdminLoginPage';
 import { ForbiddenPage } from './pages/ForbiddenPage';
 import { NotFoundPage } from './pages/NotFoundPage';
+import { ReportsPage } from './pages/ReportsPage';
 import { RouteErrorPage } from './pages/RouteErrorPage';
 
 function RequireAdmin() {
@@ -47,8 +48,11 @@ export function AppRouter() {
 	  children: [
 		{ path: '/login', element: <AdminLoginPage /> },
 		{
-		  element: <RequireAdmin />,
-		  children: [{ index: true, element: <AdminDashboardPage /> }]
+			element: <RequireAdmin />,
+			children: [
+			{ index: true, element: <AdminDashboardPage /> },
+			{ path: 'reports', element: <ReportsPage /> }
+			]
 		},
 		{ path: '*', element: <NotFoundPage /> }
 	  ]

@@ -1,9 +1,26 @@
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
+import { NavLink } from 'react-router-dom';
 import { useLogout, useSession } from '../api/queries';
 import { useAdminPreferencesStore } from '../stores/preferencesStore';
 import { LocaleSwitch } from './LocaleSwitch';
 import { ThemeToggle } from './ThemeToggle';
+
+function NavLinkLabel({ to, label }: { to: string; label: string }) {
+	return (
+	<NavLink
+		to={to}
+		end={to === '/'}
+		className={({ isActive }) =>
+		`inline-flex h-10 items-center rounded-(--radius-md) px-3 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--color-focus) ${
+			isActive ? 'bg-(--color-brand-soft) text-(--color-brand-ink)' : 'text-(--color-ink-muted) hover:bg-(--color-surface-muted)'
+		}`
+		}
+	>
+		{label}
+	</NavLink>
+	);
+}
 
 export function AppHeader() {
   const { t } = useTranslation();
@@ -25,6 +42,10 @@ export function AppHeader() {
 		  {t('app.name')}
 		</button>
 		<span className="hidden text-sm text-(--color-ink-muted) sm:inline">{t('app.subtitle')}</span>
+		<nav aria-label={t('app.name')} className="flex items-center gap-1">
+			<NavLinkLabel to="/" label={t('worlds.title')} />
+			<NavLinkLabel to="/reports" label={t('reports.title')} />
+		</nav>
 		<div className="ml-auto flex items-center gap-2">
 		  <LocaleSwitch value={locale} onChange={(next) => void setLocale(next)} />
 		  <ThemeToggle />
