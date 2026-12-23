@@ -157,7 +157,8 @@ describe('admin reports moderation surface', () => {
 		expect(stub.evidenceAccessCounts.get(REPORT_ID)).toBeUndefined();
 
 		await user.click(screen.getByRole('button', { name: 'Открыть доказательства' }));
-		expect(await screen.findByText('Сообщение №1 · bob, 01.01.2026, 12:59')).toBeInTheDocument();
+		// Time rendering follows the runner time zone; assert the date and author without the clock.
+		expect(await screen.findByText(/Сообщение №1 · bob, 01\.01\.2026/)).toBeInTheDocument();
 		expect(screen.getByText('Сообщение доказательства №1')).toBeInTheDocument();
 		expect(stub.evidenceAccessCounts.get(REPORT_ID)).toBe(1);
 
